@@ -2458,8 +2458,14 @@ body {
   margin-top: 10px; padding: 16px; text-align: center; font-size: 12.5px;
   color: var(--on-cream-2); background: rgba(255,255,255,0.6); border: 1px dashed var(--line-cream);
 }
-.obi-files { margin-top: 14px; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
-.obi-files .obi-subtable-wrap { width: 100%; }
+.obi-sec-icon {
+  width: 34px; height: 34px; flex: none; display: grid; place-items: center;
+  background: rgba(231,177,58,0.18); color: var(--gold-deep);
+}
+.obi-ishikawa { margin-top: 16px; }
+.obi-ishikawa .textarea { min-height: 76px; }
+.obi-ishikawa-label { display: inline-flex; align-items: center; gap: 6px; }
+.obi-ishikawa-label svg { color: var(--on-cream-2); }
 
 .obi-foot { flex-wrap: wrap; align-items: center; }
 .obi-foot-right { margin-left: auto; display: flex; gap: 12px; }

@@ -49,6 +49,9 @@ export const Icon = ({ name, size = 22, style }) => {
     edit: <><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" /><path d="M18.5 2.5a2.1 2.1 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5Z" /></>,
     trash: <><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6" /></>,
     camera: <><path d="M4 8h3l1.5-2h7L17 8h3a1.5 1.5 0 0 1 1.5 1.5v9A1.5 1.5 0 0 1 20 20H4a1.5 1.5 0 0 1-1.5-1.5v-9A1.5 1.5 0 0 1 4 8Z" /><circle cx="12" cy="14" r="3.5" /></>,
+    users: <><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20a6.5 6.5 0 0 1 13 0" /><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18 14a6.5 6.5 0 0 1 3.5 6" /></>,
+    book: <><path d="M12 6.5C10.3 5 7.8 4.5 4 4.5V18c3.8 0 6.3.5 8 2 1.7-1.5 4.2-2 8-2V4.5c-3.8 0-6.3.5-8 2Z" /><path d="M12 6.5V20" /></>,
+    fishbone: <><path d="M3 12h15" /><path d="m18 8.5 3.5 3.5-3.5 3.5" /><path d="M6 6l3 6M11 6l3 6M6 18l3-6M11 18l3-6" /></>,
   };
   return <svg {...p}>{paths[name] || null}</svg>;
 };

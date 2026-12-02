@@ -149,12 +149,10 @@ export function ObirasView() {
     finally { setExportando(false); }
   };
 
-  const onSaved = (id, { nueva, fallos }) => {
+  const onSaved = (id, { nueva }) => {
     setAbierta(null);
     cargar();
-    setToast(fallos.length
-      ? `Obira #${id} guardada, pero ${fallos.join(" y ")}`
-      : nueva ? `Obira #${id} creada` : `Obira #${id} guardada`);
+    setToast(nueva ? `Obira #${id} creada` : `Obira #${id} guardada`);
   };
 
   const onDeleted = (id) => {

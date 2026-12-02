@@ -278,13 +278,13 @@ Para respetar dependencias, cargar en este orden:
 
 ## Gestión industrial › TPS › Obiras
 
-> Migración: `supabase/migrations/20261113134146_obiras.sql`. Vista: `src/views/ObirasView.jsx`.
+> Migraciones: `supabase/migrations/20261113134146_obiras.sql`, `20261119200520_obiras_ishikawa.sql`. Vista: `src/views/ObirasView.jsx`.
 
 ```
 Obiras (id)
   ├── ObirasRepeticiones (obira_id → Obiras.id, on delete cascade)
   ├── ObirasAcciones     (obira_id → Obiras.id, on delete cascade)
-  └── ObirasArchivos     (obira_id → Obiras.id, on delete cascade) — archivos en Storage (bucket `obiras-archivos`)
+  └── ObirasArchivos     (obira_id → Obiras.id, on delete cascade) — SIN USO desde el análisis Ishikawa (ver abajo)
 
 Maestro independiente:
   └── ObirasUbicaciones
@@ -307,7 +307,13 @@ Registro de un problema (obira). El `id` es el número correlativo que se muestr
 | `unidad` | text | NO | `"Horas"`, `"Días"` o `"Meses"` (check) |
 | `estado` | text | NO | `"Sin iniciar"` (default), `"En gestión"` o `"Finalizada"` (check) |
 | `accion_inmediata` | text | SÍ | Acción inmediata tomada |
-| `causa_raiz` | text | SÍ | Causa raíz preliminar / resumen de avance de la investigación |
+| `causa_raiz` | text | SÍ | Causa raíz preliminar / resumen de avance de la investigación (conclusión del análisis Ishikawa) |
+| `ishikawa_mano_obra` | text | SÍ | Ishikawa (6M): causas relacionadas con mano de obra |
+| `ishikawa_maquinas` | text | SÍ | Ishikawa: máquinas |
+| `ishikawa_materiales` | text | SÍ | Ishikawa: materiales |
+| `ishikawa_metodos` | text | SÍ | Ishikawa: métodos |
+| `ishikawa_medio_ambiente` | text | SÍ | Ishikawa: medio ambiente |
+| `ishikawa_medicion` | text | SÍ | Ishikawa: medición |
 | `created_at`, `updated_at` | timestamptz | NO | Alta y última modificación |
 | `created_by` | uuid | SÍ (FK) | Usuario que la cargó (`auth.users.id`, default `auth.uid()`) |
 
@@ -338,6 +344,8 @@ Acciones de cada obira. `tipo = 'anormalidad'`: gestión de anormalidades (minim
 | `orden` | integer | NO | Orden dentro de la obira |
 
 ### `ObirasArchivos`
+**Sin uso.** El botón "Adjuntar archivos" del formulario se reemplazó por el análisis Ishikawa (columnas `ishikawa_*` de `Obiras`). La tabla y el bucket privado `obiras-archivos` siguen en la base (vacíos), pero la app ya no los lee ni los escribe.
+
 | Columna | Tipo | Nulo | Descripción |
 |---|---|---|---|
 | `id` | uuid | NO (PK) | |
@@ -350,10 +358,10 @@ Acciones de cada obira. `tipo = 'anormalidad'`: gestión de anormalidades (minim
 Catálogo de ubicaciones que mantiene un admin (Configuración). Nombre único.
 
 ### Función `guardar_obira(p_obira jsonb, p_repeticiones jsonb, p_acciones jsonb) → bigint`
-Crea (sin `id`) o actualiza la obira y reemplaza sus repeticiones y acciones en una sola transacción; conserva los `id` de las filas que los traigan. `security invoker`: aplica RLS del usuario.
+Crea (sin `id`) o actualiza la obira (incluidas las columnas `ishikawa_*`) y reemplaza sus repeticiones y acciones en una sola transacción; conserva los `id` de las filas que los traigan. `security invoker`: aplica RLS del usuario.
 
 ### Permisos (RLS)
-- Usuarios autenticados: ven, crean y editan obiras, repeticiones, acciones y archivos.
+- Usuarios autenticados: ven, crean y editan obiras, repeticiones y acciones.
 - Solo admins: eliminar obiras y administrar `ObirasUbicaciones` (todos pueden leerlas).
 
 ## Gestión industrial › Toyota Well › Cronograma (Locaciones / Obras Públicas)

@@ -1,17 +1,25 @@
 import React from 'react';
 import { Icon, clsx } from '../components.jsx';
+import { guardarObira, deleteObira } from '../supabase.js';
 import {
-  guardarObira, deleteObira,
-  getArchivosObira, uploadArchivoObira, deleteArchivoObira, getArchivoObiraUrl,
-} from '../supabase.js';
-import {
-  SECTORES, UNIDADES, ESTADOS, STATUS_ANORMALIDAD, STATUS_DEFINITIVA,
-  fmtFecha, fmtTamano, hoyISO, porOrden, porFecha,
+  SECTORES, UNIDADES, ESTADOS, STATUS_ANORMALIDAD, STATUS_DEFINITIVA, ISHIKAWA,
+  fmtFecha, hoyISO, porOrden, porFecha,
 } from '../obiras.js';
+
+// Íconos de cada categoría del Ishikawa (las categorías viven en obiras.js).
+const ISHIKAWA_ICON = {
+  ishikawa_mano_obra: "users",
+  ishikawa_maquinas: "settings",
+  ishikawa_materiales: "box",
+  ishikawa_metodos: "book",
+  ishikawa_medio_ambiente: "cloud",
+  ishikawa_medicion: "chart",
+};
 
 const CAMPOS = [
   "sector", "ubicacion", "fecha_ocurrencia", "responsable", "titulo", "detalle",
   "etapa_constructiva", "cantidad", "unidad", "estado", "accion_inmediata", "causa_raiz",
+  ...ISHIKAWA.map((c) => c.key),
 ];
 
 const REQUERIDOS = {
@@ -28,6 +36,7 @@ const REQUERIDOS = {
 const vacia = () => ({
   sector: "", ubicacion: "", fecha_ocurrencia: hoyISO(), responsable: "", titulo: "", detalle: "",
   etapa_constructiva: "", cantidad: "", unidad: "", estado: "Sin iniciar", accion_inmediata: "", causa_raiz: "",
+  ...Object.fromEntries(ISHIKAWA.map((c) => [c.key, ""])),
 });
 
 const desdeObira = (o) => Object.fromEntries(CAMPOS.map((k) => [k, o[k] ?? ""]));
@@ -202,12 +211,6 @@ export function ObiraDrawer({ obira, ubicaciones = [], responsables = [], isAdmi
   const [anorm, setAnorm] = React.useState(() => conKey((obira?.acciones || []).filter((a) => a.tipo === "anormalidad").sort(porOrden)));
   const [defin, setDefin] = React.useState(() => conKey((obira?.acciones || []).filter((a) => a.tipo === "definitiva").sort(porOrden)));
 
-  const [archivos, setArchivos] = React.useState([]);         // ya guardados
-  const [archivosCargando, setArchivosCargando] = React.useState(!esNueva);
-  const [nuevos, setNuevos] = React.useState([]);             // File[] que se suben al guardar
-  const [aBorrar, setABorrar] = React.useState(() => new Set()); // ids de guardados a borrar al guardar
-  const [descargando, setDescargando] = React.useState(null);
-
   const [errores, setErrores] = React.useState({});
   const [dirty, setDirty] = React.useState(false);
   const [saving, setSaving] = React.useState(false);
@@ -215,18 +218,7 @@ export function ObiraDrawer({ obira, ubicaciones = [], responsables = [], isAdmi
   const [confirm, setConfirm] = React.useState(null); // "cerrar" | "eliminar"
   const [eliminando, setEliminando] = React.useState(false);
 
-  const fileRef = React.useRef(null);
   const bodyRef = React.useRef(null);
-
-  React.useEffect(() => {
-    if (esNueva) return;
-    let vivo = true;
-    getArchivosObira(obira.id)
-      .then((d) => { if (vivo) setArchivos(d || []); })
-      .catch(() => { if (vivo) setErrorGuardar("No se pudieron cargar los archivos adjuntos"); })
-      .finally(() => { if (vivo) setArchivosCargando(false); });
-    return () => { vivo = false; };
-  }, [esNueva, obira?.id]);
 
   const set = (k, v) => {
     setForm((f) => ({ ...f, [k]: v }));
@@ -266,15 +258,7 @@ export function ObiraDrawer({ obira, ubicaciones = [], responsables = [], isAdmi
         })),
         [...anorm.map(accionPayload("anormalidad")), ...defin.map(accionPayload("definitiva"))],
       );
-      // La obira ya quedó guardada: si falla algún archivo se avisa, pero no se pierde la carga.
-      const fallos = [];
-      for (const a of archivos.filter((x) => aBorrar.has(x.id))) {
-        try { await deleteArchivoObira(a); } catch { fallos.push(`no se pudo borrar ${a.nombre}`); }
-      }
-      for (const f of nuevos) {
-        try { await uploadArchivoObira(id, f); } catch { fallos.push(`no se pudo subir ${f.name}`); }
-      }
-      onSaved(id, { nueva: esNueva, fallos });
+      onSaved(id, { nueva: esNueva });
     } catch (err) {
       setErrorGuardar(err.message || "No se pudo guardar la obira");
       setSaving(false);
@@ -295,25 +279,6 @@ export function ObiraDrawer({ obira, ubicaciones = [], responsables = [], isAdmi
 
   const pedirCerrar = () => (dirty ? setConfirm("cerrar") : onClose());
 
-  const descargar = async (a) => {
-    setDescargando(a.id);
-    try {
-      const url = await getArchivoObiraUrl(a);
-      const link = document.createElement("a");
-      link.href = url;
-      link.rel = "noopener";
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-    } catch (err) {
-      setErrorGuardar(err.message || "No se pudo descargar el archivo");
-    } finally {
-      setDescargando(null);
-    }
-  };
-
-  const archivosVisibles = archivos.filter((a) => !aBorrar.has(a.id));
-  const hayArchivos = archivosVisibles.length > 0 || nuevos.length > 0;
   const nErrores = Object.values(errores).filter(Boolean).length;
 
   return (
@@ -403,7 +368,7 @@ export function ObiraDrawer({ obira, ubicaciones = [], responsables = [], isAdmi
             vacio="Sin repeticiones registradas."
           />
 
-          {/* ── Acción inmediata + archivos ── */}
+          {/* ── Acción inmediata ── */}
           <div className="obi-grid" style={{ marginTop: 28 }}>
             <Campo label="Acción inmediata" span={4}>
               <textarea className="textarea" rows={2} placeholder="Describir la acción inmediata tomada"
@@ -411,61 +376,30 @@ export function ObiraDrawer({ obira, ubicaciones = [], responsables = [], isAdmi
             </Campo>
           </div>
 
-          <div className="obi-files">
-            <input ref={fileRef} type="file" multiple hidden onChange={(e) => {
-              const fs = [...(e.target.files || [])];
-              if (fs.length) { setNuevos((n) => [...n, ...fs]); setDirty(true); }
-              e.target.value = "";
-            }} />
-            <button type="button" className="btn btn-cream btn-sm" onClick={() => fileRef.current?.click()}>
-              <Icon name="paperclip" size={14} /> Adjuntar archivos
-            </button>
-            {archivosCargando && <span className="obi-muted">Cargando archivos…</span>}
-            {hayArchivos && (
-              <div className="obi-subtable-wrap">
-                <table className="rec-table obi-subtable">
-                  <thead>
-                    <tr><th>Nombre del archivo</th><th>Tamaño</th><th style={{ textAlign: "center" }}>Descargar</th><th style={{ textAlign: "center" }}>Eliminar</th></tr>
-                  </thead>
-                  <tbody>
-                    {archivosVisibles.map((a) => (
-                      <tr key={a.id}>
-                        <td className="obi-wrap">{a.nombre}</td>
-                        <td className="obi-nowrap">{fmtTamano(a.tamano)}</td>
-                        <td style={{ textAlign: "center" }}>
-                          <button type="button" className="obi-iconlink" title="Descargar" disabled={descargando === a.id} onClick={() => descargar(a)}>
-                            <Icon name={descargando === a.id ? "refresh" : "download"} size={16} />
-                          </button>
-                        </td>
-                        <td style={{ textAlign: "center" }}>
-                          <button type="button" className="obi-iconlink danger" title="Eliminar" onClick={() => { setABorrar((s) => new Set(s).add(a.id)); setDirty(true); }}>
-                            <Icon name="trash" size={16} />
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                    {nuevos.map((f, i) => (
-                      <tr key={`nuevo-${i}-${f.name}`}>
-                        <td className="obi-wrap">{f.name} <span className="pill pill-cream-gold" style={{ marginLeft: 6 }}>Se sube al guardar</span></td>
-                        <td className="obi-nowrap">{fmtTamano(f.size)}</td>
-                        <td style={{ textAlign: "center" }} className="obi-muted">—</td>
-                        <td style={{ textAlign: "center" }}>
-                          <button type="button" className="obi-iconlink danger" title="Quitar" onClick={() => setNuevos((n) => n.filter((_, j) => j !== i))}>
-                            <Icon name="trash" size={16} />
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+          {/* ── Análisis Ishikawa (6M) ── */}
+          <section className="obi-sec">
+            <div className="obi-sec-band">
+              <span className="obi-sec-icon"><Icon name="fishbone" size={18} /></span>
+              <div>
+                <h3>Análisis de causa raíz · Diagrama Ishikawa</h3>
+                <p>Analizá las causas por categoría: Mano de Obra, Máquinas, Materiales, Métodos, Medio Ambiente y Medición.</p>
               </div>
-            )}
-          </div>
+            </div>
+            <div className="obi-grid obi-ishikawa">
+              {ISHIKAWA.map((c) => (
+                <Campo key={c.key} span={2}
+                  label={<span className="obi-ishikawa-label"><Icon name={ISHIKAWA_ICON[c.key]} size={14} /> {c.label}</span>}>
+                  <textarea className="textarea" rows={3} placeholder={`Causas relacionadas con ${c.label.toLowerCase()}…`}
+                    value={form[c.key]} onChange={(e) => set(c.key, e.target.value)} />
+                </Campo>
+              ))}
+            </div>
+          </section>
 
           {/* ── Causa raíz ── */}
           <div className="obi-grid" style={{ marginTop: 28 }}>
             <Campo label="Causa raíz preliminar" span={4}
-              hint="Utilice este campo para volcar la causa raíz o el resumen de avance en su investigación.">
+              hint="Volcá acá la causa raíz que surge del análisis Ishikawa o el resumen de avance de la investigación.">
               <textarea className="textarea" rows={2} placeholder="Describir la causa raíz preliminar"
                 value={form.causa_raiz} onChange={(e) => set("causa_raiz", e.target.value)} />
             </Campo>
@@ -517,7 +451,7 @@ export function ObiraDrawer({ obira, ubicaciones = [], responsables = [], isAdmi
             {confirm === "cerrar" ? (
               <p>Hay cambios sin guardar. ¿Querés descartarlos?</p>
             ) : (
-              <p>¿Eliminar la obira <b>#{obira.id}</b>? Se van a borrar también sus repeticiones, acciones y archivos. Esta acción no se puede deshacer.</p>
+              <p>¿Eliminar la obira <b>#{obira.id}</b>? Se van a borrar también sus repeticiones y acciones. Esta acción no se puede deshacer.</p>
             )}
             <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", marginTop: 18 }}>
               <button className="btn btn-cream btn-sm" onClick={() => setConfirm(null)} disabled={eliminando}>

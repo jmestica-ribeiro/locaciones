@@ -15,6 +15,16 @@ export const ESTADO_PILL = {
 export const STATUS_ANORMALIDAD = ["Pendiente", "En curso", "Acción implementada"];
 export const STATUS_DEFINITIVA = ["Pendiente", "En curso", "CM implementada", "CM implementada y estandarizada"];
 
+// Categorías del análisis de causa raíz (Ishikawa / 6M). key = columna en la tabla Obiras.
+export const ISHIKAWA = [
+  { key: "ishikawa_mano_obra", label: "Mano de Obra" },
+  { key: "ishikawa_maquinas", label: "Máquinas" },
+  { key: "ishikawa_materiales", label: "Materiales" },
+  { key: "ishikawa_metodos", label: "Métodos" },
+  { key: "ishikawa_medio_ambiente", label: "Medio Ambiente" },
+  { key: "ishikawa_medicion", label: "Medición" },
+];
+
 // Solo para ordenar la columna Cantidad entre unidades distintas.
 const HORAS_POR_UNIDAD = { Horas: 1, Días: 24, Meses: 720 };
 export const cantidadEnHoras = (o) => Number(o.cantidad || 0) * (HORAS_POR_UNIDAD[o.unidad] || 1);
@@ -41,13 +51,6 @@ export function hoyISO() {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
-
-export const fmtTamano = (bytes) => {
-  if (!bytes && bytes !== 0) return "—";
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${nf.format(bytes / 1024)} KB`;
-  return `${nf.format(bytes / 1024 / 1024)} MB`;
-};
 
 /** Clase de pill para el status de una acción. */
 export function statusPill(status) {
@@ -97,8 +100,9 @@ export async function exportarObirasXlsx(obiras) {
     "Responsable": o.responsable || "",
     "Repeticiones": o.repeticiones?.length || 0,
     "Acción inmediata": o.accion_inmediata || "",
+    ...Object.fromEntries(ISHIKAWA.map((c) => [`Ishikawa · ${c.label}`, o[c.key] || ""])),
     "Causa raíz preliminar": o.causa_raiz || "",
-  })), [6, 12, 15, 14, 20, 45, 45, 10, 9, 14, 22, 12, 40, 40]), "Obiras");
+  })), [6, 12, 15, 14, 20, 45, 45, 10, 9, 14, 22, 12, 40, ...ISHIKAWA.map(() => 35), 40]), "Obiras");
 
   const reps = obiras.flatMap((o) => [...(o.repeticiones || [])].sort(porFecha).map((r) => ({
     "ID obira": o.id,
