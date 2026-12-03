@@ -330,7 +330,10 @@ export function ProjectsProvider({ children }) {
     }
     // Correo a los destinatarios con el resumen de etapas y las fotos.
     // No bloquea ni hace fallar el guardado del parte.
-    enviarCorreoParte(idParte).catch((err) => console.error("No se pudo enviar el correo del parte", err));
+    enviarCorreoParte(idParte).catch((err) => {
+      console.error("No se pudo enviar el correo del parte", err);
+      showToastRef.current?.(`Parte guardado, pero no se envió el correo: ${err.message}`);
+    });
     await refreshProject(projectId);
   }, [refreshProject]);
 

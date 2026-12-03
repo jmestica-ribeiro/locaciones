@@ -408,7 +408,9 @@ async function notifFn(payload) {
 export const enviarCorreoParte = (parteId) => notifFn({ action: "send_parte", parte_id: parteId });
 // Solo admins: HTML exacto del correo. Sin parteId devuelve un ejemplo.
 export const previewCorreoParte = (parteId) => notifFn({ action: "preview_parte", parte_id: parteId || null });
-export const listaPartesCorreo = () => notifFn({ action: "lista_partes" }).then((d) => d.partes || []);
+export const listaPartesCorreo = () => notifFn({ action: "lista_partes" }).then((d) => ({ partes: d.partes || [], envio: d.envio || null }));
+// Solo admins: vuelve a mandar el correo de un parte aunque ya se haya enviado.
+export const reenviarCorreoParte = (parteId) => notifFn({ action: "send_parte", parte_id: parteId, force: true });
 
 // ── Gestión de usuarios (admin) ────────────────────────────────────────────
 // Alta y cambio de contraseña pasan por la Edge Function admin-users (necesitan

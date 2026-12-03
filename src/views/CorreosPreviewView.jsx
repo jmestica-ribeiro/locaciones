@@ -1,7 +1,8 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Icon, clsx } from '../components.jsx';
-import { listaPartesCorreo, previewCorreoParte } from '../supabase.js';
+import { listaPartesCorreo, previewCorreoParte, reenviarCorreoParte } from '../supabase.js';
+import { useToast } from '../ui/toastContext.js';
 
 const fmtFecha = (iso) => {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || "");
@@ -20,11 +21,14 @@ export function CorreosPreviewView() {
   const [sel, setSel] = useState(null);
   const [preview, setPreview] = useState(null); // { subject, html, destinatarios, for }
   const [error, setError] = useState(null);
+  const [envio, setEnvio] = useState(null); // { remitente, listo, avisos }
+  const [enviando, setEnviando] = useState(false);
+  const toast = useToast();
   const loading = !!sel && preview?.for !== sel && !error;
 
   useEffect(() => {
     listaPartesCorreo()
-      .then((p) => { setPartes(p); setSel(p[0]?.parte_id || EJEMPLO); })
+      .then(({ partes: p, envio: e }) => { setPartes(p); setEnvio(e); setSel(p[0]?.parte_id || EJEMPLO); })
       .catch((e) => { setError(e.message || "No se pudieron cargar los partes"); setSel(EJEMPLO); })
       .finally(() => setLoadingLista(false));
   }, []);
@@ -33,10 +37,27 @@ export function CorreosPreviewView() {
     if (!sel) return;
     let vivo = true;
     previewCorreoParte(sel === EJEMPLO ? null : sel)
-      .then((p) => { if (vivo) { setPreview({ ...p, for: sel }); setError(null); } })
+      .then((p) => { if (vivo) { setPreview({ ...p, for: sel }); setError(null); if (p.envio) setEnvio(p.envio); } })
       .catch((e) => vivo && setError(e.message || "No se pudo generar la vista previa"));
     return () => { vivo = false; };
   }, [sel]);
+
+  const parteSel = partes.find((p) => p.parte_id === sel) || null;
+
+  const reenviar = async () => {
+    setEnviando(true);
+    try {
+      const r = await reenviarCorreoParte(sel);
+      const fallidos = (r.failed || []).length;
+      toast.success(`Correo enviado a ${r.enviados} destinatario${r.enviados !== 1 ? "s" : ""}`,
+        fallidos ? { description: `${fallidos} rechazado${fallidos !== 1 ? "s" : ""}: ${r.failed.map((f) => f.email).join(", ")}` } : undefined);
+      setPartes((prev) => prev.map((p) => p.parte_id === sel ? { ...p, enviado_at: new Date().toISOString() } : p));
+    } catch (e) {
+      toast.error("No se pudo enviar el correo", { description: e.message });
+    } finally {
+      setEnviando(false);
+    }
+  };
 
   return (
     <div className="fade-in">
@@ -46,6 +67,16 @@ export function CorreosPreviewView() {
           <p className="home-sub">Vista previa del correo que reciben los destinatarios al cargarse un nuevo parte</p>
         </div>
       </div>
+
+      {envio && !envio.listo && (
+        <div className="usr-alert bad mail-aviso">
+          <Icon name="alert" size={15} />
+          <div>
+            <b>Los correos de partes no se pueden entregar con la configuración actual.</b>
+            {envio.avisos.map((a) => <div key={a}>{a}</div>)}
+          </div>
+        </div>
+      )}
 
       <div className="mail-grid">
         {/* ── Lista de partes ── */}
@@ -65,6 +96,9 @@ export function CorreosPreviewView() {
               <button key={p.parte_id} className={clsx("mail-item", sel === p.parte_id && "on")} onClick={() => { setError(null); setSel(p.parte_id); }}>
                 <div className="mi-top"><b>{p.proyecto}</b><span>{fmtFecha(p.fecha)}</span></div>
                 <div className="mi-sub">{p.etapas} etapa{p.etapas !== 1 ? "s" : ""} · cargado {fmtFecha(p.created_at)} {fmtHora(p.created_at)}</div>
+                <div className={clsx("mi-envio", p.enviado_at ? "ok" : "no")}>
+                  {p.enviado_at ? `✓ Correo enviado ${fmtFecha(p.enviado_at)} ${fmtHora(p.enviado_at)}` : "Correo no enviado"}
+                </div>
               </button>
             ))}
           </div>
@@ -74,6 +108,7 @@ export function CorreosPreviewView() {
         <section className="card mail-preview">
           <div className="mail-meta">
             <div className="mm-row"><span>Asunto</span><b>{preview?.subject || "—"}</b></div>
+            {envio?.remitente && <div className="mm-row"><span>De</span><span className="mm-from">{envio.remitente}</span></div>}
             <div className="mm-row">
               <span>Para</span>
               {preview?.destinatarios?.length
@@ -88,6 +123,15 @@ export function CorreosPreviewView() {
                 )}
             </div>
           </div>
+
+          {parteSel && (
+            <div className="mail-acciones">
+              <button className="btn btn-gold btn-sm" onClick={reenviar} disabled={enviando || !preview?.destinatarios?.length}>
+                <Icon name={enviando ? "refresh" : "bell"} size={14} className={enviando ? "spin" : undefined} />
+                {enviando ? "Enviando…" : parteSel.enviado_at ? "Reenviar correo" : "Enviar correo"}
+              </button>
+            </div>
+          )}
 
           {error && <div className="usr-alert bad" style={{ margin: "14px 18px 0" }}>{error}</div>}
 

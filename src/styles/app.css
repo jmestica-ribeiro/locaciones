@@ -689,3 +689,12 @@ img { max-width: 100%; }
 .danger-zone h3 { margin: 0 0 4px; font-size: 15px; color: var(--red); }
 .danger-zone p { margin: 0; font-size: 13px; opacity: .75; }
 @media (max-width: 640px) { .danger-zone { flex-direction: column; align-items: stretch; } }
+
+/* Correos de partes: estado del envío y reenvío */
+.mail-aviso { margin: 0 0 16px; align-items: flex-start; line-height: 1.45; }
+.mail-aviso b { display: block; margin-bottom: 2px; }
+.mi-envio { margin-top: 4px; font-size: 11.5px; font-weight: 600; }
+.mi-envio.ok { color: var(--green); }
+.mi-envio.no { color: var(--gold-2); }
+.mm-from { font-size: 12.5px; color: var(--ink-2); }
+.mail-acciones { display: flex; justify-content: flex-end; padding: 12px 18px 0; }

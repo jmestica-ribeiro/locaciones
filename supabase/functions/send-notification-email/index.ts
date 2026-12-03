@@ -10,7 +10,9 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 //     - action "send_parte":   la app lo llama cuando terminó de guardar un parte
 //                              (todas las etapas + fotos). Manda el correo
 //                              "Nuevo parte cargado" con el resumen de etapas y fotos.
-//                              Se envía una sola vez por parte (PartesEmailEnviados).
+//                              Se envía una sola vez por parte (PartesEmailEnviados); si el
+//                              envío falla, la marca se borra para poder reintentar.
+//                              Con force: true (solo admins) se reenvía aunque ya se haya mandado.
 //     - action "preview_parte": solo admins. Devuelve el HTML exacto del correo
 //                              para la vista previa (parte real o de ejemplo).
 //     - action "lista_partes":  solo admins. Últimos partes para elegir en la vista previa.
@@ -26,6 +28,17 @@ const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 // Las fotos del bucket privado van al correo como links firmados.
 const FOTO_TTL = 60 * 60 * 24 * 30; // 30 días
 const MAX_FOTOS = 9;
+
+// Estado de la configuración de envío (sin valores secretos)
+function estadoEnvio() {
+  const avisos: string[] = [];
+  if (!RESEND_API_KEY) avisos.push("Falta el secreto RESEND_API_KEY: no se envía ningún correo.");
+  if (/@resend\.dev$/i.test(FROM_EMAIL)) {
+    avisos.push(`El remitente es ${FROM_EMAIL}, la dirección de prueba de Resend: solo entrega al dueño de la cuenta de Resend. ` +
+      "Configurá NOTIF_FROM_EMAIL con una dirección de un dominio verificado en Resend.");
+  }
+  return { remitente: `${FROM_NAME} <${FROM_EMAIL}>`, listo: avisos.length === 0, avisos };
+}
 
 const GOLD = "#e7b13a";
 const DARK = "#1a1a2e";
@@ -294,7 +307,11 @@ async function enviar(destinatarios, subject, htmlFor) {
       headers: { Authorization: `Bearer ${RESEND_API_KEY}`, "Content-Type": "application/json" },
       body: JSON.stringify({ from: `${FROM_NAME} <${FROM_EMAIL}>`, to: [d.email], subject, html: htmlFor(d) }),
     });
-    return { email: d.email, ok: res.ok, status: res.status };
+    let error = "";
+    if (!res.ok) {
+      try { const b = await res.json(); error = b?.message || b?.error || ""; } catch { /* sin cuerpo */ }
+    }
+    return { email: d.email, ok: res.ok, status: res.status, ...(error ? { error } : {}) };
   }));
 }
 
@@ -329,7 +346,7 @@ async function handleApp(req) {
 
   let body;
   try { body = await req.json(); } catch { return json({ error: "Cuerpo inválido" }, 400); }
-  const { action, parte_id } = body || {};
+  const { action, parte_id, force } = body || {};
 
   if (action === "lista_partes") {
     if (!esAdmin) return json({ error: "Solo administradores" }, 403);
@@ -344,7 +361,11 @@ async function handleApp(req) {
       if (!map.has(a.ID_Parte)) map.set(a.ID_Parte, { parte_id: a.ID_Parte, proyecto: a.ID_Proyecto, fecha: a.fecha_avance, created_at: a.created_at, etapas: 0 });
       if (a.nombre_etapa) map.get(a.ID_Parte).etapas++;
     }
-    return json({ partes: [...map.values()].slice(0, 40) });
+    const partes = [...map.values()].slice(0, 40);
+    const { data: enviados } = await db.from("PartesEmailEnviados").select("ID_Parte, enviado_at")
+      .in("ID_Parte", partes.map((p) => p.parte_id));
+    const env = new Map((enviados || []).map((e) => [e.ID_Parte, e.enviado_at]));
+    return json({ partes: partes.map((p) => ({ ...p, enviado_at: env.get(p.parte_id) || null })), envio: estadoEnvio() });
   }
 
   if (action === "preview_parte") {
@@ -353,7 +374,7 @@ async function handleApp(req) {
     if (!datos) return json({ error: "No se encontró el parte" }, 404);
     const destinatarios = await destinatariosParte(db);
     const nombre = destinatarios[0]?.nombre || "Administrador";
-    return json({ subject: parteSubject(datos.proyecto, datos.fecha), html: buildParteHtml(nombre, datos), destinatarios });
+    return json({ subject: parteSubject(datos.proyecto, datos.fecha), html: buildParteHtml(nombre, datos), destinatarios, envio: estadoEnvio() });
   }
 
   if (action === "send_parte") {
@@ -362,19 +383,34 @@ async function handleApp(req) {
     const datos = await datosParte(db, parte_id);
     if (!datos) return json({ error: "No se encontró el parte" }, 404);
 
-    // Una sola vez por parte
+    const destinatarios = await destinatariosParte(db);
+    if (!destinatarios.length) return json({ error: "No hay destinatarios configurados para los correos de partes" }, 409);
+
+    // Una sola vez por parte: se reserva antes de mandar para que dos llamadas
+    // simultáneas no dupliquen el correo. Un admin puede forzar el reenvío.
+    if (force && esAdmin) await db.from("PartesEmailEnviados").delete().eq("ID_Parte", parte_id);
     const { error: dupErr } = await db.from("PartesEmailEnviados").insert({ ID_Parte: parte_id });
     if (dupErr) {
       if (dupErr.code === "23505") return json({ skipped: true, reason: "ya enviado" });
       return json({ error: dupErr.message }, 500);
     }
 
-    const destinatarios = await destinatariosParte(db);
-    if (!destinatarios.length) return json({ ok: true, enviados: 0 });
-    const results = await enviar(destinatarios, parteSubject(datos.proyecto, datos.fecha), (d) => buildParteHtml(d.nombre, datos));
+    let results;
+    try {
+      results = await enviar(destinatarios, parteSubject(datos.proyecto, datos.fecha), (d) => buildParteHtml(d.nombre, datos));
+    } catch (e) {
+      await db.from("PartesEmailEnviados").delete().eq("ID_Parte", parte_id);
+      throw e;
+    }
     const failed = results.filter((r) => !r.ok);
-    if (failed.length) return json({ failed }, 502);
-    return json({ ok: true, enviados: results.length });
+    if (failed.length === results.length) {
+      // No salió ninguno: se libera la marca para poder reintentar
+      await db.from("PartesEmailEnviados").delete().eq("ID_Parte", parte_id);
+      console.error("send_parte: Resend rechazó todos los envíos", JSON.stringify(failed));
+      return json({ error: `Resend rechazó el envío: ${failed[0].error || "HTTP " + failed[0].status}`, failed }, 502);
+    }
+    if (failed.length) console.error("send_parte: envíos rechazados", JSON.stringify(failed));
+    return json({ ok: true, enviados: results.length - failed.length, failed });
   }
 
   return json({ error: "Acción desconocida" }, 400);
