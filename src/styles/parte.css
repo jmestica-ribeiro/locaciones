@@ -106,3 +106,41 @@
   .av-card .npt-grid { grid-template-columns: 1fr; }
   .pb-date-row .dp-trigger { flex: 1; }
 }
+
+/* ── Selector de recursos: lista con casillas (RecursoPicker) ─────────────── */
+.rp-head { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+.rp-search { flex: 1; margin-bottom: 0; }
+.rp-clear { display: inline-flex; border: 0; background: none; padding: 2px; color: var(--on-cream-2); cursor: pointer; }
+.rp-count { font-size: 12px; color: var(--on-cream-2); white-space: nowrap; }
+.rp-count b { color: var(--gold-deep); }
+
+.rp-list {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  max-height: 300px; overflow-y: auto; overscroll-behavior: contain;
+  border: 1.5px solid var(--line-cream); background: #fff;
+}
+.rp-item {
+  display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 7px 12px; text-align: left;
+  border: 0; border-bottom: 1px solid var(--line-cream); background: none; cursor: pointer;
+  font-family: var(--font-ui); color: var(--on-cream); transition: background .12s;
+}
+@media (hover: hover) { .rp-item:hover:not(:disabled) { background: rgba(231,177,58,0.08); } }
+.rp-item:focus-visible { outline: 2px solid var(--gold); outline-offset: -2px; }
+.rp-item.on { background: rgba(231,177,58,0.14); }
+.rp-item:disabled { cursor: default; }
+
+.rp-check {
+  flex: none; width: 18px; height: 18px; display: grid; place-items: center;
+  border: 1.5px solid rgba(42,38,32,0.3); background: #fff; color: var(--surface);
+}
+.rp-item.on .rp-check { background: var(--gold); border-color: var(--gold); }
+
+.rp-txt { display: flex; flex-direction: column; min-width: 0; }
+.rp-tit { font-size: 13px; font-weight: 600; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rp-meta { font-size: 11.5px; color: var(--on-cream-2); line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+@media (max-width: 640px) {
+  .rp-head { flex-direction: column; align-items: stretch; gap: 6px; }
+  .rp-list { grid-template-columns: 1fr; max-height: 50vh; }
+  .rp-item { min-height: 52px; }
+}

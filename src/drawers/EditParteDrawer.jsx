@@ -1,4 +1,5 @@
 import React from 'react';
+import { RecursoPicker } from '../ui/RecursoPicker.jsx';
 import { Icon, clsx, fmt } from '../components.jsx';
 import { Select } from '../ui/Select.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
@@ -39,19 +40,11 @@ function AvanceEditor({ av, etapas, onUpdate, onDelete, onUpdateRecurso, onRemov
   const [showNPT, setShowNPT] = React.useState(!!av.motivo_npt);
   const [showAddRec, setShowAddRec] = React.useState(false);
   const [recTab, setRecTab] = React.useState("vehiculo");
-  const [recSearch, setRecSearch] = React.useState("");
 
   const fases = [...new Set(etapas.map((e) => e.tag).filter(Boolean))];
   const etapasDeFase = av.fase ? etapas.filter((e) => e.tag === av.fase) : etapas;
 
   const pool = recTab === "vehiculo" ? poolVehiculos : poolPersonal;
-  const poolFiltered = pool.filter((item) => {
-    const q = recSearch.toLowerCase();
-    const label = recTab === "vehiculo"
-      ? [item.interno, item.dominio].filter(Boolean).join(" · ")
-      : `${item.apellido}, ${item.nombre}`;
-    return !q || label.toLowerCase().includes(q);
-  });
   const yaAgregado = (itemId) => (av.Recursos || []).some((r) => r._poolId === itemId);
 
   const addRecurso = (item) => {
@@ -160,33 +153,21 @@ function AvanceEditor({ av, etapas, onUpdate, onDelete, onUpdateRecurso, onRemov
         {showAddRec && (
           <div className="ep-add-rec">
             <div className="rec-tabs mb-2">
-              <button className={clsx("rec-tab", recTab === "vehiculo" && "on")} onClick={() => { setRecTab("vehiculo"); setRecSearch(""); }}>
+              <button className={clsx("rec-tab", recTab === "vehiculo" && "on")} onClick={() => setRecTab("vehiculo")}>
                 <Icon name="truck" size={13} /> Vehículos
               </button>
-              <button className={clsx("rec-tab", recTab === "personal" && "on")} onClick={() => { setRecTab("personal"); setRecSearch(""); }}>
+              <button className={clsx("rec-tab", recTab === "personal" && "on")} onClick={() => setRecTab("personal")}>
                 <Icon name="user" size={13} /> Personal
               </button>
             </div>
-            {pool.length > 5 && (
-              <div className="rec-search-wrap mb-2">
-                <Icon name="search" size={13} />
-                <input className="rec-chip-search" placeholder="Buscar…" value={recSearch}
-                  onChange={(e) => setRecSearch(e.target.value)} />
-              </div>
-            )}
-            <div className="rec-chips">
-              {poolFiltered.map((item) => (
-                <button key={item.id}
-                  className={clsx("rec-chip", yaAgregado(item.id) && "on")}
-                  onClick={() => !yaAgregado(item.id) && addRecurso(item)}
-                >
-                  <Icon name={recTab === "vehiculo" ? "truck" : "user"} size={12} />
-                  {recTab === "vehiculo"
-                    ? [item.interno, item.dominio].filter(Boolean).join(" · ")
-                    : `${item.apellido}, ${item.nombre}`}
-                </button>
-              ))}
-            </div>
+            <RecursoPicker
+              key={recTab}
+              tipo={recTab}
+              pool={pool}
+              seleccionados={new Set((av.Recursos || []).map((r) => r._poolId))}
+              onToggle={(item) => !yaAgregado(item.id) && addRecurso(item)}
+              soloAgregar
+            />
           </div>
         )}
       </div>

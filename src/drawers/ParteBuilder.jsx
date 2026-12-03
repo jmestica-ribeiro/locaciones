@@ -6,6 +6,7 @@ import { personalDeLocacion } from '../recursosLocacion.js';
 import { cacheGet, cacheSet } from '../db.js';
 import { FotosUploader } from '../components/FotosUploader.jsx';
 import { DatePicker } from '../ui/DatePicker.jsx';
+import { RecursoPicker } from '../ui/RecursoPicker.jsx';
 import { todayISO, toISO, addDays } from '../ui/fechas.js';
 
 const NPT_MOTIVOS = [
@@ -25,12 +26,8 @@ const newAvance = () => ({
 /* ── Selector de recursos por tipo ──────────────────────────── */
 function RecursosSelector({ recursos, onChange, poolPersonal, poolVehiculos }) {
   const [tab, setTab] = React.useState("vehiculo");
-  const [search, setSearch] = React.useState("");
 
   const pool = tab === "vehiculo" ? poolVehiculos : poolPersonal;
-  const label = (r) => tab === "vehiculo"
-    ? [r.interno, r.dominio].filter(Boolean).join(" · ")
-    : `${r.apellido}, ${r.nombre}`;
 
   const isOn = (id) => recursos.some((r) => r.id === id);
 
@@ -57,10 +54,6 @@ function RecursosSelector({ recursos, onChange, poolPersonal, poolVehiculos }) {
   const countVehiculos = recursos.filter((r) => r.tipo === "vehiculo").length;
   const countPersonal  = recursos.filter((r) => r.tipo === "personal").length;
 
-  const filtered = pool.filter((item) => {
-    const q = search.toLowerCase();
-    return !q || label(item).toLowerCase().includes(q);
-  });
 
   return (
     <div className="rec-section">
@@ -75,7 +68,7 @@ function RecursosSelector({ recursos, onChange, poolPersonal, poolVehiculos }) {
         <div className="rec-tabs">
           <button
             className={clsx("rec-tab", tab === "vehiculo" && "on")}
-            onClick={() => { setTab("vehiculo"); setSearch(""); }}
+            onClick={() => setTab("vehiculo")}
           >
             <Icon name="truck" size={14} />
             Vehículos
@@ -83,7 +76,7 @@ function RecursosSelector({ recursos, onChange, poolPersonal, poolVehiculos }) {
           </button>
           <button
             className={clsx("rec-tab", tab === "personal" && "on")}
-            onClick={() => { setTab("personal"); setSearch(""); }}
+            onClick={() => setTab("personal")}
           >
             <Icon name="user" size={14} />
             Personal
@@ -92,36 +85,13 @@ function RecursosSelector({ recursos, onChange, poolPersonal, poolVehiculos }) {
         </div>
       </div>
 
-      {pool.length > 6 && (
-        <div className="rec-search-wrap">
-          <Icon name="search" size={13} />
-          <input
-            className="rec-chip-search"
-            placeholder="Buscar…"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-        </div>
-      )}
-
-      {pool.length === 0 ? (
-        <div className="rec-pool-empty">
-          Todavía no hay {tab === "vehiculo" ? "vehículos" : "personal"} dados de alta en el sistema.
-        </div>
-      ) : (
-        <div className="rec-chips">
-          {filtered.map((item) => (
-            <button
-              key={item.id}
-              className={clsx("rec-chip", isOn(item.id) && "on")}
-              onClick={() => toggle(item)}
-            >
-              <Icon name={tab === "vehiculo" ? "truck" : "user"} size={13} />
-              {label(item)}
-            </button>
-          ))}
-        </div>
-      )}
+      <RecursoPicker
+        key={tab}
+        tipo={tab}
+        pool={pool}
+        seleccionados={new Set(recursos.map((r) => r.id))}
+        onToggle={toggle}
+      />
 
       {recursos.length > 0 && (
         <div className="rec-selected-list">
