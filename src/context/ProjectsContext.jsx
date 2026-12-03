@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useRef, useCallback } from 'react';
-import { getProyectos, getEtapasByProyecto, getAvanceByProyecto, upsertProyecto, insertAvance, insertRecursos, uploadFoto } from '../supabase.js';
+import { getProyectos, getEtapasByProyecto, getAvanceByProyecto, upsertProyecto, upsertEtapas, getFases, insertFase, insertAvance, insertRecursos, uploadFoto, enviarCorreoParte } from '../supabase.js';
+import { ETAPAS_LOCACION, FASES_LOCACION } from '../etapasLocacion.js';
 import { cacheGet, cacheSet, outboxAdd, outboxGetAll, outboxDelete, outboxCount } from '../db.js';
 import { useAuth } from './AuthContext.jsx';
 
@@ -85,6 +86,7 @@ async function mapProyecto(p, colorIndex, cachedEtapas, cachedAvance) {
       done,
       total: Number(e.total) || 0,
       unit: e.UM || "",
+      costo: Number(e.costo_unitario) || 0,
       color: PALETTE[(colorIndex + j + 1) % PALETTE.length],
     };
   });
@@ -337,6 +339,31 @@ export function ProjectsProvider({ children }) {
   const createProject = async (form) => {
     const saved = await upsertProyecto(form);
     const i = projectsRef.current.length;
+
+    // Etapas predefinidas de locación: se crean junto con el proyecto
+    // (cantidades, incidencia y costo unitario salen de la plantilla y se editan en Configuración).
+    let etapasDB = [];
+    try {
+      const fases = await getFases();
+      const conocidas = new Set((fases || []).map((f) => (f.nombre || "").toUpperCase()));
+      for (const nombre of FASES_LOCACION) {
+        if (!conocidas.has(nombre.toUpperCase())) {
+          try { await insertFase(nombre); } catch (err) { console.error(err); }
+        }
+      }
+      const existentes = await getEtapasByProyecto(saved.ID_Proyecto);
+      if (!existentes?.length) {
+        etapasDB = await upsertEtapas(ETAPAS_LOCACION.map((e) => ({
+          ID_Proyecto: saved.ID_Proyecto, ...e,
+        })));
+        await cacheSet(`etapas_${saved.ID_Proyecto}`, etapasDB);
+      } else {
+        etapasDB = existentes;
+      }
+    } catch (err) {
+      console.error("No se pudieron crear las etapas predefinidas", err);
+    }
+
     const nuevo = {
       id: saved.ID_Proyecto, code: saved.ID_Proyecto,
       location: saved.Ubicación || "", client: saved.Cliente || "",
@@ -344,7 +371,11 @@ export function ProjectsProvider({ children }) {
       statusColor: STATUS_COLOR[saved.Estado] || "#e7b13a",
       color: PALETTE[i % PALETTE.length],
       desc: saved.Descripción || "",
-      etapas: [], etapasPlan: 0, etapasFin: 0, progress: 0,
+      etapas: etapasDB.map((e, j) => ({
+        id: e.ID, tag: e.fase || "", name: e.nombre_etapa || "", done: 0,
+        total: Number(e.total) || 0, unit: e.UM || "", costo: Number(e.costo_unitario) || 0, color: PALETTE[(i + j + 1) % PALETTE.length],
+      })),
+      etapasPlan: etapasDB.length, etapasFin: 0, progress: 0,
       recursos: { maquinas: 0, personas: 0, materiales: 0, distrib: [], recursosRanking: [], maquinasDetalle: [] },
       curve: [], daily: [],
     };
@@ -390,6 +421,9 @@ export function ProjectsProvider({ children }) {
     for (const foto of fotos) {
       if (foto.file) await uploadFoto(foto.file, idParte, projectId);
     }
+    // Correo a los destinatarios con el resumen de etapas y las fotos.
+    // No bloquea ni hace fallar el guardado del parte.
+    enviarCorreoParte(idParte).catch((err) => console.error("No se pudo enviar el correo del parte", err));
     await refreshProject(projectId);
   }, [refreshProject]);
 

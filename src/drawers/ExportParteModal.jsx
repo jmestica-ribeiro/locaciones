@@ -374,12 +374,12 @@ export function ExportParteModal({ parte, project, onClose }) {
   };
 
   return (
-    <div className="scrim" style={{ justifyContent: "center", alignItems: "center" }}
+    <div className="scrim scrim-center"
       onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="export-modal">
         <div className="export-modal-head">
           <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-            <div className="ch-icon" style={{ background: "rgba(231,177,58,0.15)", color: "var(--gold-deep)", width: 36, height: 36, borderRadius: 10 }}>
+            <div className="ch-icon" style={{ background: "rgba(231,177,58,0.15)", color: "var(--gold-deep)", width: 36, height: 36, borderRadius: "var(--radius-3)" }}>
               <Icon name="report" size={18} />
             </div>
             <div>
@@ -428,10 +428,10 @@ export function ExportParteModal({ parte, project, onClose }) {
           {fotos.length > 0 && (
             <div className="field">
               <label>Fotos adjuntas ({fotos.length})</label>
-              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <div className="row-wrap">
                 {fotos.map((f) => (
                   <img key={f.id} src={f.url} alt={f.nombre}
-                    style={{ width: 60, height: 60, objectFit: "cover", borderRadius: 8, border: "1.5px solid var(--line-cream)" }} />
+                    style={{ width: 60, height: 60, objectFit: "cover", borderRadius: "var(--radius-2)", border: "1.5px solid var(--line-cream)" }} />
                 ))}
               </div>
             </div>
@@ -470,7 +470,7 @@ export function ExportParteModal({ parte, project, onClose }) {
           <button className="btn btn-cream" onClick={onClose}>Cancelar</button>
           <button className="btn btn-gold" onClick={handleExport} disabled={generating}>
             {generating
-              ? <><Icon name="refresh" size={15} style={{ animation: "spin 0.7s linear infinite" }} /> Generando…</>
+              ? <><Icon className="spin" name="refresh" size={15} /> Generando…</>
               : <><Icon name="upload" size={15} /> Descargar PDF</>}
           </button>
         </div>

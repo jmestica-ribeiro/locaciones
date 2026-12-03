@@ -28,8 +28,8 @@ export function ProjectDetail() {
   const [drawer, setDrawer] = useState(null);
 
   if (!project) return (
-    <div style={{ padding: 40, textAlign: "center", opacity: 0.5 }}>
-      <Icon name="refresh" size={28} style={{ animation: "spin 0.7s linear infinite" }} />
+    <div className="state-loading">
+      <Icon className="spin" name="refresh" size={28} />
     </div>
   );
 
@@ -154,7 +154,7 @@ export function ProjectDetail() {
                     <span className="et-num">{fmt(e.done)} / {fmt(e.total)} {e.unit}</span>
                   </div>
                 </div>
-                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <div className="row-c gap-8">
                   <div className="et-pct" style={{ color: e.color }}>{pct}%</div>
                   <Icon name="chevR" size={18} style={{ color: "var(--ink-3)" }} />
                 </div>

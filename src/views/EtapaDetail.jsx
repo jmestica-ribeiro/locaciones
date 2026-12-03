@@ -1,6 +1,7 @@
 import React from 'react';
 import { useParams } from 'react-router-dom';
 import { Icon, Bar, clsx, fmt } from '../components.jsx';
+import { Select } from '../ui/Select.jsx';
 import { useProjects } from '../context/ProjectsContext.jsx';
 import { getAvanceByProyecto, getInsumosByEtapa, upsertInsumo, deleteInsumo } from '../supabase.js';
 import { cacheGet, cacheSet } from '../db.js';
@@ -61,14 +62,14 @@ function InsumoModal({ insumo, onClose, onSave, saving }) {
     : null;
 
   return (
-    <div className="scrim" style={{ justifyContent: "center", alignItems: "center" }}
+    <div className="scrim scrim-center"
       onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="rec-modal" style={{ width: "min(520px, 96vw)" }}>
+      <div className="rec-modal w-md">
         <div className="rec-modal-head">
           <h2>{insumo?.id ? "Editar insumo" : "Agregar insumo"}</h2>
           <button className="icon-btn" onClick={onClose}><Icon name="x" size={18} /></button>
         </div>
-        <div className="rec-modal-body" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+        <div className="rec-modal-body stack-4">
           <div className="field">
             <label>Material / Insumo <span className="req">*</span></label>
             <input className="input" placeholder="ej: Hormigón H30, Asfalto, Caños Ø300…" value={form.nombre} onChange={f("nombre")} />
@@ -76,10 +77,8 @@ function InsumoModal({ insumo, onClose, onSave, saving }) {
           <div className="field-row">
             <div className="field">
               <label>Unidad</label>
-              <select className="select" value={form.unidad} onChange={f("unidad")}>
-                <option value="">Seleccionar…</option>
-                {UMS_INSUMO.map((u) => <option key={u}>{u}</option>)}
-              </select>
+              <Select allowEmpty placeholder="Seleccionar…" aria-label="Unidad" value={form.unidad}
+                onChange={(v) => setForm((p) => ({ ...p, unidad: v }))} options={UMS_INSUMO} />
             </div>
             <div className="field">
               <label>Cantidad planificada</label>
@@ -87,17 +86,17 @@ function InsumoModal({ insumo, onClose, onSave, saving }) {
             </div>
           </div>
           <div className="field">
-            <label>Costo unitario <span style={{ fontSize: 11, color: "var(--ink-3)", fontWeight: 400 }}>(opcional)</span></label>
+            <label>Costo unitario <span className="lbl-aside">(opcional)</span></label>
             <input className="input" type="number" min="0" placeholder="$ por unidad" value={form.costo_unitario} onChange={f("costo_unitario")} />
           </div>
           {total && (
-            <div style={{ background: "rgba(231,177,58,0.1)", border: "1px solid rgba(231,177,58,0.3)", borderRadius: 8, padding: "10px 14px", fontSize: 13, color: "var(--on-cream)" }}>
+            <div className="note-gold">
               Total estimado: <strong>{total}</strong>
             </div>
           )}
           <div className="field">
             <label>Observaciones</label>
-            <textarea className="input" rows={2} style={{ resize: "vertical" }} placeholder="Notas, especificaciones, proveedor sugerido…" value={form.observaciones} onChange={f("observaciones")} />
+            <textarea className="input resize-v" rows={2} placeholder="Notas, especificaciones, proveedor sugerido…" value={form.observaciones} onChange={f("observaciones")} />
           </div>
         </div>
         <div className="rec-modal-foot">
@@ -163,7 +162,7 @@ function PlanInsumos({ etapaId, etapaColor }) {
 
   return (
     <>
-      <section className="card" style={{ marginBottom: 20 }}>
+      <section className="card mb-5">
         <div className="card-head">
           <div className="ch-icon" style={{ background: color + "22", color }}><Icon name="box" size={20} /></div>
           <div>
@@ -180,14 +179,14 @@ function PlanInsumos({ etapaId, etapaColor }) {
         </div>
 
         {loading ? (
-          <div style={{ padding: "36px 24px", textAlign: "center", opacity: 0.4 }}>
-            <Icon name="refresh" size={22} style={{ animation: "spin 0.7s linear infinite" }} />
+          <div className="state-empty">
+            <Icon className="spin" name="refresh" size={22} />
           </div>
         ) : insumos.length === 0 ? (
           <div className="ins-empty">
-            <Icon name="box" size={28} style={{ opacity: 0.25, marginBottom: 10 }} />
+            <Icon name="box" size={28} className="o-25 mb-2" />
             <div>No hay insumos planificados para esta etapa.</div>
-            <button className="btn btn-gold btn-sm" style={{ marginTop: 14 }} onClick={() => setModal(INSUMO_EMPTY)}>
+            <button className="btn btn-gold btn-sm mt-3" onClick={() => setModal(INSUMO_EMPTY)}>
               <Icon name="plus" size={14} /> Agregar insumo
             </button>
           </div>
@@ -217,7 +216,7 @@ function PlanInsumos({ etapaId, etapaColor }) {
                       <td className="num" style={{ color: total ? color : undefined, fontWeight: total ? 600 : undefined }}>
                         {total ? `$${total.toLocaleString("es-AR", { maximumFractionDigits: 0 })}` : "—"}
                       </td>
-                      <td className="ins-obs">{ins.observaciones || <span style={{ opacity: 0.3 }}>—</span>}</td>
+                      <td className="ins-obs">{ins.observaciones || <span className="text-muted">—</span>}</td>
                       <td className="rec-actions">
                         <button className="icon-btn" onClick={() => setModal(ins)} title="Editar"><Icon name="edit" size={14} /></button>
                         <button className="icon-btn icon-btn-red" onClick={() => setConfirmDel(ins)} title="Eliminar"><Icon name="trash" size={14} /></button>
@@ -254,13 +253,13 @@ function PlanInsumos({ etapaId, etapaColor }) {
       )}
 
       {confirmDel && (
-        <div className="scrim" style={{ justifyContent: "center", alignItems: "center" }}
+        <div className="scrim scrim-center"
           onMouseDown={(e) => e.target === e.currentTarget && setConfirmDel(null)}>
           <div className="rec-confirm">
             <p>¿Eliminar el insumo <b>{confirmDel.nombre}</b>?</p>
-            <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", marginTop: 18 }}>
+            <div className="form-actions">
               <button className="btn btn-cream btn-sm" onClick={() => setConfirmDel(null)}>Cancelar</button>
-              <button className="btn btn-sm" style={{ background: "var(--red)", color: "#fff" }} onClick={() => handleDelete(confirmDel.id)}>Eliminar</button>
+              <button className="btn btn-sm btn-danger" onClick={() => handleDelete(confirmDel.id)}>Eliminar</button>
             </div>
           </div>
         </div>
@@ -298,8 +297,8 @@ export function EtapaDetail() {
   }, [pid, etapa?.name]);
 
   if (!project || !etapa) return (
-    <div style={{ padding: 40, textAlign: "center", opacity: 0.5 }}>
-      <Icon name="refresh" size={28} style={{ animation: "spin 0.7s linear infinite" }} />
+    <div className="state-loading">
+      <Icon className="spin" name="refresh" size={28} />
     </div>
   );
 
@@ -331,10 +330,10 @@ export function EtapaDetail() {
         <div className="etd-kpi-main" style={{ borderColor: color + "55" }}>
           <div className="etd-kpi-label">Ejecutado</div>
           <div className="etd-kpi-val" style={{ color }}>{fmt(etapa.done)} <span>{etapa.unit}</span></div>
-          <div style={{ marginTop: 14 }}>
+          <div className="mt-3">
             <Bar pct={pct} color={color} />
           </div>
-          <div style={{ display: "flex", justifyContent: "space-between", marginTop: 6, fontSize: 12, color: "var(--ink-3)" }}>
+          <div className="bar-scale">
             <span>0 {etapa.unit}</span>
             <span style={{ fontWeight: 700, color }}>{pct}%</span>
             <span>{fmt(etapa.total)} {etapa.unit}</span>
@@ -363,8 +362,8 @@ export function EtapaDetail() {
             <div className="etd-stat-lbl"><Icon name="alert" size={13} /> NPT</div>
           </div>
           {etapa.tag && (
-            <div className="etd-stat" style={{ gridColumn: "span 2" }}>
-              <div className="etd-stat-val" style={{ fontSize: 15 }}>{etapa.tag}</div>
+            <div className="etd-stat span-2">
+              <div className="etd-stat-val fs-15">{etapa.tag}</div>
               <div className="etd-stat-lbl"><Icon name="layers" size={13} /> Fase</div>
             </div>
           )}
@@ -376,7 +375,7 @@ export function EtapaDetail() {
 
       {/* ── Gráfico de avances por fecha ── */}
       {chartData.length > 0 && (
-        <section className="card" style={{ marginBottom: 20 }}>
+        <section className="card mb-5">
           <div className="card-head">
             <div className="ch-icon" style={{ background: color + "22", color }}><Icon name="chart" size={20} /></div>
             <div><h2>Avance por parte</h2><div className="ch-sub">Cantidad registrada por fecha · {etapa.unit}</div></div>
@@ -406,11 +405,11 @@ export function EtapaDetail() {
         </div>
 
         {loading ? (
-          <div style={{ padding: "36px 24px", textAlign: "center", opacity: 0.4 }}>
-            <Icon name="refresh" size={22} style={{ animation: "spin 0.7s linear infinite" }} />
+          <div className="state-empty">
+            <Icon className="spin" name="refresh" size={22} />
           </div>
         ) : avances.length === 0 ? (
-          <div style={{ padding: "40px 24px", textAlign: "center", opacity: 0.4, fontSize: 13 }}>
+          <div className="empty-block text-muted">
             Sin registros todavía para esta etapa.
           </div>
         ) : (
@@ -464,7 +463,7 @@ export function EtapaDetail() {
                     <div className="etd-av-val" style={{ color }}>
                       +{fmt(Number(av.total_avance))} <span>{av.UM}</span>
                     </div>
-                    <span className="pill" style={{ background: est.bg, color: est.color, fontSize: 10.5 }}>
+                    <span className="pill" style={{ background: est.bg, color: est.color, fontSize: 11 }}>
                       {av.estado_revision || "SIN REVISAR"}
                     </span>
                   </div>

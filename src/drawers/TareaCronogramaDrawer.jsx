@@ -13,7 +13,7 @@ const fmtHora = (ts) => new Date(ts).toLocaleString("es-AR", { day: "2-digit", m
 
 function Campo({ label, req, error, hint, children, className }) {
   return (
-    <div className={clsx("field", className)} style={{ marginBottom: 0 }}>
+    <div className={`${clsx("field", className)} mb-0`}>
       <label>{label}{req && <> <span className="req">*</span></>}</label>
       {children}
       {hint && <div className="hint">{hint}</div>}
@@ -147,11 +147,11 @@ export function TareaCronogramaDrawer({ tarea: t, crono, hoy, isAdmin, onClose, 
       <div className="drawer tw-drawer" role="dialog" aria-modal="true" aria-label={`Tarea ${t.orden}`}>
         <div className="drawer-head">
           <div className="ch-icon"><Icon name="calendar" size={20} /></div>
-          <div style={{ minWidth: 0 }}>
+          <div className="min-w-0">
             <h2>{t.orden} · {t.nombre}</h2>
             <p className="obi-head-sub" title={contexto(t)}>{contexto(t)}</p>
           </div>
-          <button className="btn btn-cream btn-sm" style={{ marginLeft: "auto" }} onClick={() => siLibre(onClose)} title="Cerrar">
+          <button className="btn btn-cream btn-sm ml-auto" onClick={() => siLibre(onClose)} title="Cerrar">
             <Icon name="x" size={16} />
           </button>
         </div>
@@ -290,7 +290,7 @@ export function TareaCronogramaDrawer({ tarea: t, crono, hoy, isAdmin, onClose, 
           <section className="obi-sec">
             <div className="obi-sec-band"><div><h3>Plan (línea base)</h3><p>Fechas ideales contra las que se mide el desvío</p></div></div>
             {isAdmin ? (
-              <div className="tw-grid3" style={{ marginTop: 12 }}>
+              <div className="tw-grid3 mt-3">
                 <Campo label="Comienzo" error={errores.plan}>
                   <input type="date" className={clsx("input", errores.plan && "bad")} value={form.inicio} onChange={(e) => setPlan({ inicio: e.target.value })} />
                 </Campo>
@@ -314,7 +314,7 @@ export function TareaCronogramaDrawer({ tarea: t, crono, hoy, isAdmin, onClose, 
           {/* ── Notas ── */}
           <section className="obi-sec">
             <div className="obi-sec-band"><div><h3>Notas</h3></div></div>
-            <textarea className="textarea" rows={2} style={{ marginTop: 12 }} placeholder="Observaciones de la tarea"
+            <textarea className="textarea mt-3" rows={2} placeholder="Observaciones de la tarea"
               value={form.notas} onChange={(e) => set({ notas: e.target.value })} />
           </section>
 
@@ -352,7 +352,7 @@ export function TareaCronogramaDrawer({ tarea: t, crono, hoy, isAdmin, onClose, 
             <button className="btn btn-cream" onClick={() => siLibre(onClose)} disabled={saving}>Cancelar</button>
             <button className="btn btn-gold" onClick={guardar} disabled={saving || !dirty}>
               {saving
-                ? <><Icon name="refresh" size={15} style={{ animation: "spin 0.7s linear infinite" }} /> Guardando…</>
+                ? <><Icon className="spin" name="refresh" size={15} /> Guardando…</>
                 : <><Icon name="check" size={15} /> {cambiosAvance ? "Registrar avance" : "Guardar"}</>}
             </button>
           </div>
@@ -360,13 +360,13 @@ export function TareaCronogramaDrawer({ tarea: t, crono, hoy, isAdmin, onClose, 
       </div>
 
       {confirmar && (
-        <div className="scrim" style={{ justifyContent: "center", alignItems: "center", zIndex: 50 }}
+        <div className="scrim scrim-center z-modal"
           onMouseDown={(e) => e.target === e.currentTarget && setConfirmar(null)}>
           <div className="rec-confirm">
             <p>Hay cambios sin guardar en la tarea <b>{t.orden}</b>. ¿Querés descartarlos?</p>
-            <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", marginTop: 18 }}>
+            <div className="form-actions">
               <button className="btn btn-cream btn-sm" onClick={() => setConfirmar(null)}>Seguir editando</button>
-              <button className="btn btn-sm" style={{ background: "var(--red)", color: "#fff" }} onClick={() => { const a = confirmar; setConfirmar(null); a(); }}>
+              <button className="btn btn-sm btn-danger" onClick={() => { const a = confirmar; setConfirmar(null); a(); }}>
                 Descartar cambios
               </button>
             </div>

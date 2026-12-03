@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Icon, Bar, ActividadHeatmap, clsx, abbr, fmt } from '../components.jsx';
+import { AnimatedNumber } from '../ui/AnimatedNumber.jsx';
 import { useProjects } from '../context/ProjectsContext.jsx';
 import { NuevoProyecto } from '../drawers/NuevoProyecto.jsx';
 import { outboxGetAll } from '../db.js';
@@ -55,7 +56,7 @@ export function ProjectsHome() {
             <Icon name="projects" size={18} />
           </div>
           <div>
-            <div className="dk-val">{projects.length}</div>
+            <div className="dk-val"><AnimatedNumber value={projects.length} /></div>
             <div className="dk-lbl">Proyectos totales</div>
           </div>
         </div>
@@ -64,7 +65,7 @@ export function ProjectsHome() {
             <Icon name="sun" size={18} />
           </div>
           <div>
-            <div className="dk-val">{enCurso}</div>
+            <div className="dk-val"><AnimatedNumber value={enCurso} /></div>
             <div className="dk-lbl">En curso</div>
           </div>
         </div>
@@ -73,7 +74,7 @@ export function ProjectsHome() {
             <Icon name="layers" size={18} />
           </div>
           <div>
-            <div className="dk-val">{totalEtapas}</div>
+            <div className="dk-val"><AnimatedNumber value={totalEtapas} /></div>
             <div className="dk-lbl">Etapas totales</div>
           </div>
         </div>
@@ -82,7 +83,7 @@ export function ProjectsHome() {
             <Icon name="gauge" size={18} />
           </div>
           <div>
-            <div className="dk-val">{avgProgress}%</div>
+            <div className="dk-val"><AnimatedNumber value={avgProgress} />%</div>
             <div className="dk-lbl">Avance promedio</div>
           </div>
         </div>
@@ -98,8 +99,8 @@ export function ProjectsHome() {
             : { background: "rgba(116,192,116,0.15)", color: "var(--green)" }}>
             <Icon name={outbox > 0 ? "cloud" : "inbox"} size={18} />
           </div>
-          <div style={{ minWidth: 0 }}>
-            <div className="dk-val">{outbox}</div>
+          <div className="min-w-0">
+            <div className="dk-val"><AnimatedNumber value={outbox} /></div>
             <div className="dk-lbl" style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
               {outbox > 0 ? "Pendientes sync" : "Sincronizado"}
             </div>
@@ -171,7 +172,7 @@ export function ProjectsHome() {
             <h2 className="home-h2">Tus obras</h2>
             <p className="home-sub">{projects.length} proyecto{projects.length !== 1 ? "s" : ""} · elegí uno para entrar</p>
           </div>
-          <div style={{ display: "flex", gap: 9 }}>
+          <div className="row-c gap-8">
             <button className="btn btn-cream btn-sm" onClick={reload}>
               <Icon name="refresh" size={15} style={{ animation: (reloading || !dbLoaded) ? "spin 0.7s linear infinite" : "none" }} />
               {dbLoaded ? "Recargar" : "Cargando…"}
@@ -186,7 +187,7 @@ export function ProjectsHome() {
           {dbLoaded && projects.length === 0 && (
             <div style={{ gridColumn: "1/-1", padding: "48px 0", textAlign: "center", opacity: 0.5 }}>
               <Icon name="layers" size={36} />
-              <p style={{ marginTop: 12 }}>No hay proyectos todavía. Creá el primero.</p>
+              <p className="mt-3">No hay proyectos todavía. Creá el primero.</p>
             </div>
           )}
           {projects.map((p) => (
@@ -199,7 +200,7 @@ export function ProjectsHome() {
                   <div className="pn">{p.code}</div>
                   <div className="pl"><Icon name="pin" size={13} /> {p.location} · {p.client}</div>
                 </div>
-                <span className="pill pill-gold" style={{ fontSize: 11 }}>
+                <span className="pill pill-gold pill-sm">
                   <span className="status-dot" style={{ background: p.statusColor }} /> {p.status}
                 </span>
               </div>
@@ -207,7 +208,7 @@ export function ProjectsHome() {
               <div className="pt-prog">
                 <div className="pt-prog-head">
                   <span>Avance de obra</span>
-                  <span style={{ fontFamily: "Sora", fontWeight: 700, fontSize: 18, color: p.color }}>{p.progress}%</span>
+                  <span style={{ fontFamily: "var(--font-display)", fontWeight: 700, fontSize: 18, color: p.color }}>{p.progress}%</span>
                 </div>
                 <Bar pct={p.progress} color={p.color} />
               </div>

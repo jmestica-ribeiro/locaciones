@@ -386,12 +386,12 @@ export function ExportCertificadoModal({ avancesTotales, project, onClose }) {
   };
 
   return (
-    <div className="scrim" style={{ justifyContent: "center", alignItems: "center" }}
+    <div className="scrim scrim-center"
       onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="export-modal" style={{ width: "min(580px, 96vw)" }}>
+      <div className="export-modal w-md">
         <div className="export-modal-head">
           <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-            <div className="ch-icon" style={{ background: "rgba(91,159,212,0.15)", color: "#5b9fd4", width: 36, height: 36, borderRadius: 10, display: "grid", placeItems: "center" }}>
+            <div className="ch-icon" style={{ background: "rgba(91,159,212,0.15)", color: "#5b9fd4", width: 36, height: 36, borderRadius: "var(--radius-3)", display: "grid", placeItems: "center" }}>
               <Icon name="layers" size={18} />
             </div>
             <div>
@@ -472,7 +472,7 @@ export function ExportCertificadoModal({ avancesTotales, project, onClose }) {
           <button className="btn" style={{ background: "#5b9fd4", color: "#fff" }}
             onClick={handleExport} disabled={generating || !desde}>
             {generating
-              ? <><Icon name="refresh" size={15} style={{ animation: "spin 0.7s linear infinite" }} /> Generando…</>
+              ? <><Icon className="spin" name="refresh" size={15} /> Generando…</>
               : <><Icon name="upload" size={15} /> Exportar certificado</>}
           </button>
         </div>

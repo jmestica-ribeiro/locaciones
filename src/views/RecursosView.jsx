@@ -1,5 +1,6 @@
 import React from 'react';
 import { Icon, clsx } from '../components.jsx';
+import { Select } from '../ui/Select.jsx';
 import {
   getPersonal, upsertPersonal, deletePersonal,
   getVehiculos, upsertVehiculo, deleteVehiculo,
@@ -32,38 +33,38 @@ function ImportExcelModal({ tipo, onClose }) {
   };
 
   return (
-    <div className="scrim" style={{ justifyContent: "center", alignItems: "center" }}
+    <div className="scrim scrim-center"
       onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="rec-modal" style={{ width: "min(680px, 96vw)" }}>
+      <div className="rec-modal w-lg-sm">
         <div className="rec-modal-head">
           <h2>Importar desde Excel</h2>
           <button className="icon-btn" onClick={onClose}><Icon name="x" size={18} /></button>
         </div>
 
-        <div className="rec-modal-body" style={{ padding: "24px" }}>
+        <div className="rec-modal-body pad-24">
           {step === "idle" && (
-            <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+            <div className="stack-20">
               <div
                 onDragOver={(e) => e.preventDefault()}
                 onDrop={handleFileDrop}
                 onClick={() => setStep("preview")}
                 style={{
-                  border: "2px dashed var(--line-cream)", borderRadius: 12,
+                  border: "2px dashed var(--line-cream)", borderRadius: "var(--radius-3)",
                   padding: "40px 24px", textAlign: "center", cursor: "pointer",
                   background: "rgba(231,177,58,0.03)", transition: "border-color 0.15s, background 0.15s",
                 }}
                 onMouseEnter={(e) => { e.currentTarget.style.borderColor = "var(--gold)"; e.currentTarget.style.background = "rgba(231,177,58,0.07)"; }}
                 onMouseLeave={(e) => { e.currentTarget.style.borderColor = "var(--line-cream)"; e.currentTarget.style.background = "rgba(231,177,58,0.03)"; }}
               >
-                <div style={{ fontSize: 36, marginBottom: 12 }}>📄</div>
-                <div style={{ fontWeight: 600, fontSize: 15, color: "var(--on-cream)", marginBottom: 6 }}>
+                <div className="empty-emoji">📄</div>
+                <div className="empty-title">
                   Arrastrá tu archivo aquí
                 </div>
-                <div style={{ fontSize: 13, color: "var(--on-cream-2)", marginBottom: 16 }}>
+                <div className="empty-sub">
                   o hacé clic para seleccionarlo
                 </div>
                 <span style={{
-                  display: "inline-block", padding: "5px 14px", borderRadius: 20,
+                  display: "inline-block", padding: "5px 14px", borderRadius: "var(--radius-4)",
                   background: "rgba(42,38,32,0.07)", fontSize: 12, color: "var(--on-cream-2)",
                   fontFamily: "var(--font-display)",
                 }}>
@@ -71,26 +72,26 @@ function ImportExcelModal({ tipo, onClose }) {
                 </span>
               </div>
 
-              <div style={{ background: "rgba(42,38,32,0.04)", borderRadius: 10, padding: "14px 18px" }}>
-                <div style={{ fontWeight: 600, fontSize: 12, textTransform: "uppercase", letterSpacing: "0.07em", color: "var(--on-cream-2)", marginBottom: 10 }}>
+              <div className="well-cream">
+                <div className="eyebrow-cream mb-2">
                   Columnas esperadas
                 </div>
                 {isPersonal ? (
-                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                  <div className="row-wrap">
                     {["apellido", "nombre", "puesto", "legajo", "centro_costo"].map(col => (
-                      <span key={col} style={{ padding: "3px 10px", borderRadius: 6, background: "rgba(231,177,58,0.15)", color: "#7a6010", fontSize: 12, fontFamily: "var(--font-display)" }}>{col}</span>
+                      <span key={col} className="col-chip">{col}</span>
                     ))}
                   </div>
                 ) : (
-                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                  <div className="row-wrap">
                     {["interno", "dominio", "familia", "subfamilia"].map(col => (
-                      <span key={col} style={{ padding: "3px 10px", borderRadius: 6, background: "rgba(231,177,58,0.15)", color: "#7a6010", fontSize: 12, fontFamily: "var(--font-display)" }}>{col}</span>
+                      <span key={col} className="col-chip">{col}</span>
                     ))}
                   </div>
                 )}
-                <div style={{ marginTop: 12, display: "flex", alignItems: "center", gap: 8 }}>
-                  <span style={{ fontSize: 12, color: "var(--on-cream-2)" }}>¿No tenés el formato?</span>
-                  <button className="btn btn-cream btn-sm" style={{ padding: "4px 12px", fontSize: 12 }}
+                <div className="row-c gap-8 mt-3">
+                  <span className="text-caption text-muted">¿No tenés el formato?</span>
+                  <button className="btn btn-cream btn-sm btn-xs"
                     onClick={(e) => e.stopPropagation()}>
                     Descargar plantilla
                   </button>
@@ -100,29 +101,29 @@ function ImportExcelModal({ tipo, onClose }) {
           )}
 
           {step === "preview" && (
-            <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 14px", background: "rgba(231,177,58,0.1)", borderRadius: 8, border: "1px solid rgba(231,177,58,0.3)" }}>
-                <span style={{ fontSize: 18 }}>✅</span>
+            <div className="stack-4">
+              <div className="note-gold row-c gap-10">
+                <span className="fs-18">✅</span>
                 <div>
-                  <div style={{ fontWeight: 600, fontSize: 13, color: "var(--on-cream)" }}>
+                  <div className="ins-name">
                     Archivo leído correctamente
                   </div>
-                  <div style={{ fontSize: 12, color: "var(--on-cream-2)" }}>
+                  <div className="text-caption text-muted">
                     {previewRows.length} filas encontradas · Sin errores de formato
                   </div>
                 </div>
-                <button className="btn btn-cream btn-sm" style={{ marginLeft: "auto", fontSize: 12 }}
+                <button className="btn btn-cream btn-sm ml-auto btn-xs"
                   onClick={() => setStep("idle")}>
                   Cambiar archivo
                 </button>
               </div>
 
-              <div style={{ fontSize: 12, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.07em", color: "var(--on-cream-2)" }}>
+              <div className="eyebrow-cream">
                 Vista previa
               </div>
 
-              <div style={{ overflow: "auto", borderRadius: 10, border: "1.5px solid var(--line-cream)", maxHeight: 260 }}>
-                <table className="rec-table" style={{ fontSize: 13 }}>
+              <div className="scroll-box sm">
+                <table className="rec-table text-callout">
                   <thead>
                     <tr>
                       {isPersonal
@@ -147,12 +148,12 @@ function ImportExcelModal({ tipo, onClose }) {
           )}
 
           {step === "done" && (
-            <div style={{ textAlign: "center", padding: "32px 0" }}>
-              <div style={{ fontSize: 48, marginBottom: 16 }}>🎉</div>
-              <div style={{ fontWeight: 700, fontSize: 17, color: "var(--on-cream)", marginBottom: 8 }}>
+            <div className="empty-block">
+              <div className="empty-emoji lg">🎉</div>
+              <div className="empty-title lg">
                 ¡Importación completada!
               </div>
-              <div style={{ fontSize: 14, color: "var(--on-cream-2)" }}>
+              <div className="empty-sub">
                 Se importaron {previewRows.length} registros correctamente.
               </div>
             </div>
@@ -178,7 +179,7 @@ function ImportExcelModal({ tipo, onClose }) {
 /* ── Modal genérico ─────────────────────────────────────────────────── */
 function Modal({ title, onClose, children, onSave, saving }) {
   return (
-    <div className="scrim" style={{ justifyContent: "center", alignItems: "center" }}
+    <div className="scrim scrim-center"
       onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="rec-modal">
         <div className="rec-modal-head">
@@ -265,7 +266,7 @@ function TabPersonal() {
             <Icon name="search" size={15} />
             <input className="rec-search-input" placeholder="Buscar…" value={search} onChange={(e) => setSearch(e.target.value)} />
           </div>
-          <div style={{ display: "flex", gap: 8 }}>
+          <div className="row-c gap-8">
             <button className="btn btn-cream btn-sm" onClick={() => setImportOpen(true)}>
               <Icon name="upload" size={15} /> Importar Excel
             </button>
@@ -297,7 +298,7 @@ function TabPersonal() {
                 <tr key={p.id}>
                   <td className="fw">{p.apellido}</td>
                   <td>{p.nombre}</td>
-                  <td><span className="pill pill-dim" style={{ background: "rgba(42,38,32,0.07)", color: "#3a3320" }}>{p.puesto || "—"}</span></td>
+                  <td><span className="pill pill-dim pill-neutral">{p.puesto || "—"}</span></td>
                   <td className="mono">{p.legajo || "—"}</td>
                   <td>{p.centro_costo || "—"}</td>
                   <td className="rec-actions">
@@ -347,13 +348,13 @@ function TabPersonal() {
       )}
 
       {confirmDel && (
-        <div className="scrim" style={{ justifyContent: "center", alignItems: "center" }}
+        <div className="scrim scrim-center"
           onMouseDown={(e) => e.target === e.currentTarget && setConfirmDel(null)}>
           <div className="rec-confirm">
             <p>¿Eliminar a <b>{confirmDel.apellido}, {confirmDel.nombre}</b>?</p>
-            <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", marginTop: 18 }}>
+            <div className="form-actions">
               <button className="btn btn-cream btn-sm" onClick={() => setConfirmDel(null)}>Cancelar</button>
-              <button className="btn btn-sm" style={{ background: "var(--red)", color: "#fff" }} onClick={() => handleDelete(confirmDel.id)}>Eliminar</button>
+              <button className="btn btn-sm btn-danger" onClick={() => handleDelete(confirmDel.id)}>Eliminar</button>
             </div>
           </div>
         </div>
@@ -432,7 +433,7 @@ function TabVehiculos() {
             <Icon name="search" size={15} />
             <input className="rec-search-input" placeholder="Buscar…" value={search} onChange={(e) => setSearch(e.target.value)} />
           </div>
-          <div style={{ display: "flex", gap: 8 }}>
+          <div className="row-c gap-8">
             <button className="btn btn-cream btn-sm" onClick={() => setImportOpen(true)}>
               <Icon name="upload" size={15} /> Importar Excel
             </button>
@@ -463,7 +464,7 @@ function TabVehiculos() {
                 <tr key={v.id}>
                   <td className="fw mono">{v.interno}</td>
                   <td className="mono">{v.dominio || "—"}</td>
-                  <td><span className="pill pill-dim" style={{ background: "rgba(42,38,32,0.07)", color: "#3a3320" }}>{v.familia || "—"}</span></td>
+                  <td><span className="pill pill-dim pill-neutral">{v.familia || "—"}</span></td>
                   <td>{v.subfamilia || "—"}</td>
                   <td className="rec-actions">
                     <button className="icon-btn" onClick={() => openEdit(v)} title="Editar"><Icon name="edit" size={15} /></button>
@@ -497,12 +498,9 @@ function TabVehiculos() {
           <div className="field-row">
             <div className="field">
               <label>Familia</label>
-              <select className="select" value={form.familia} onChange={f("familia")}>
-                <option value="">Seleccionar…</option>
-                <option>Flota Pesada</option>
-                <option>Flota Liviana</option>
-                <option>Maquinaria</option>
-              </select>
+              <Select allowEmpty placeholder="Seleccionar…" aria-label="Familia" value={form.familia}
+                onChange={(v) => setForm((prev) => ({ ...prev, familia: v }))}
+                options={["Flota Pesada", "Flota Liviana", "Maquinaria"]} />
             </div>
             <div className="field">
               <label>Subfamilia</label>
@@ -513,13 +511,13 @@ function TabVehiculos() {
       )}
 
       {confirmDel && (
-        <div className="scrim" style={{ justifyContent: "center", alignItems: "center" }}
+        <div className="scrim scrim-center"
           onMouseDown={(e) => e.target === e.currentTarget && setConfirmDel(null)}>
           <div className="rec-confirm">
             <p>¿Eliminar el vehículo <b>{confirmDel.interno}</b>{confirmDel.dominio ? ` (${confirmDel.dominio})` : ""}?</p>
-            <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", marginTop: 18 }}>
+            <div className="form-actions">
               <button className="btn btn-cream btn-sm" onClick={() => setConfirmDel(null)}>Cancelar</button>
-              <button className="btn btn-sm" style={{ background: "var(--red)", color: "#fff" }} onClick={() => handleDelete(confirmDel.id)}>Eliminar</button>
+              <button className="btn btn-sm btn-danger" onClick={() => handleDelete(confirmDel.id)}>Eliminar</button>
             </div>
           </div>
         </div>

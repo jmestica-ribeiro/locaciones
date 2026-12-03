@@ -1,5 +1,6 @@
 import React from 'react';
 import { Icon, clsx, fmt } from '../components.jsx';
+import { Select } from '../ui/Select.jsx';
 import {
   getCurvasByProyecto, getEtapasByProyecto, insertCurva, updateCurva, deleteCurva,
   insertPunto, updatePunto, deletePunto,
@@ -275,15 +276,13 @@ function PuntosItemEditor({ curva, etapas, onUpdate }) {
       )}
 
       <div className="cp-item-add">
-        <select className="select" value={etapaId} onChange={(e) => setEtapaId(e.target.value)}>
-          <option value="">Elegí un ítem…</option>
-          {items.map((e) => (
-            <option key={e.ID} value={e.ID}>
-              {e.nombre_etapa} · {fmt(Number(e.total))} {e.UM || ""} · {fmt(Number(e.incidencia) || 0)}%
-            </option>
-          ))}
-        </select>
-        <div className="cp-puntos-add" style={{ marginBottom: 0 }}>
+        <Select allowEmpty placeholder="Elegí un ítem…" aria-label="Ítem" value={etapaId} onChange={setEtapaId}
+          options={items.map((e) => ({
+            value: e.ID,
+            label: e.nombre_etapa,
+            description: `${fmt(Number(e.total))} ${e.UM || ""} · ${fmt(Number(e.incidencia) || 0)}% de incidencia`,
+          }))} />
+        <div className="cp-puntos-add mb-0">
           <input type="date" className="input cp-date-input" value={fecha} onChange={(e) => setFecha(e.target.value)} />
           <div className="cp-avance-wrap">
             <input
@@ -465,7 +464,7 @@ export function CurvasPlanDrawer({ project, realCurve, onClose, onUpdate }) {
             <h2>Curvas planificadas</h2>
             <p>{project.code} · {project.location}</p>
           </div>
-          <button className="icon-btn" style={{ marginLeft: "auto" }} onClick={onClose}>
+          <button className="icon-btn ml-auto" onClick={onClose}>
             <Icon name="x" size={18} />
           </button>
         </div>
@@ -611,13 +610,13 @@ export function CurvasPlanDrawer({ project, realCurve, onClose, onUpdate }) {
 
       {/* Confirmación borrado */}
       {confirmDel && (
-        <div className="scrim" style={{ justifyContent: "center", alignItems: "center", zIndex: 50 }}
+        <div className="scrim scrim-center z-modal"
           onMouseDown={(e) => e.target === e.currentTarget && setConfirmDel(null)}>
           <div className="rec-confirm">
             <p>¿Eliminar la curva <b>"{confirmDel.nombre}"</b> y todas sus cargas?</p>
-            <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", marginTop: 18 }}>
+            <div className="form-actions">
               <button className="btn btn-cream btn-sm" onClick={() => setConfirmDel(null)}>Cancelar</button>
-              <button className="btn btn-sm" style={{ background: "var(--red)", color: "#fff" }} onClick={() => handleDelete(confirmDel.id)}>Eliminar</button>
+              <button className="btn btn-sm btn-danger" onClick={() => handleDelete(confirmDel.id)}>Eliminar</button>
             </div>
           </div>
         </div>

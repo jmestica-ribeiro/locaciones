@@ -1,5 +1,6 @@
 import React from 'react';
 import { Icon, clsx, fmt } from '../components.jsx';
+import { Select } from '../ui/Select.jsx';
 import { getPersonal, getVehiculos } from '../supabase.js';
 import { cacheGet, cacheSet } from '../db.js';
 import { FotosUploader } from '../components/FotosUploader.jsx';
@@ -296,28 +297,17 @@ export function ParteBuilder({ project, onClose, onSave }) {
                         <div className="av-grid">
                           <div className="av-field">
                             <label>Fase</label>
-                            <select
-                              className="select"
-                              value={av.fase}
-                              onChange={(e) => upd(av.id, { fase: e.target.value, etapaId: "" })}
-                            >
-                              <option value="">Seleccionar…</option>
-                              {fases.map((f) => <option key={f} value={f}>{f}</option>)}
-                            </select>
+                            <Select allowEmpty placeholder="Seleccionar…" aria-label="Fase" value={av.fase}
+                              onChange={(v) => upd(av.id, { fase: v, etapaId: "" })} options={fases} />
                           </div>
                           <div className="av-field">
                             <label>Etapa{av.npt && !av.etapaId ? " (opcional)" : ""}</label>
-                            <select
-                              className="select"
-                              value={av.etapaId}
-                              onChange={(e) => {
-                                const etapa = etapaById(e.target.value);
-                                upd(av.id, { etapaId: e.target.value, fase: etapa?.tag || av.fase });
+                            <Select allowEmpty placeholder="Seleccionar…" aria-label="Etapa" value={av.etapaId}
+                              onChange={(v) => {
+                                const etapa = etapaById(v);
+                                upd(av.id, { etapaId: v, fase: etapa?.tag || av.fase });
                               }}
-                            >
-                              <option value="">Seleccionar…</option>
-                              {etapasDe(av.fase).map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
-                            </select>
+                              options={etapasDe(av.fase).map((e) => ({ value: e.id, label: e.name, description: e.unit ? `Unidad: ${e.unit}` : undefined }))} />
                           </div>
                           <div className="av-field av-narrow">
                             <label>Avance {et ? `(${et.unit})` : ""}</label>
@@ -367,10 +357,8 @@ export function ParteBuilder({ project, onClose, onSave }) {
                             <div className="npt-grid">
                               <div className="av-field">
                                 <label>Motivo</label>
-                                <select className="select" value={av.npt.motivo} onChange={(e) => updNPT(av.id, { motivo: e.target.value })}>
-                                  <option value="">Seleccionar…</option>
-                                  {NPT_MOTIVOS.map((m) => <option key={m} value={m}>{m}</option>)}
-                                </select>
+                                <Select allowEmpty placeholder="Seleccionar…" aria-label="Motivo NPT" value={av.npt.motivo}
+                                  onChange={(v) => updNPT(av.id, { motivo: v })} options={NPT_MOTIVOS} />
                               </div>
                               <div className="av-field av-narrow">
                                 <label>Cant. hs</label>
@@ -500,7 +488,7 @@ export function ParteBuilder({ project, onClose, onSave }) {
 
               {obs && (
                 <div className="resumen-obs">
-                  <div className="ch-sub" style={{ color: "var(--on-cream-2)" }}>Observaciones</div>
+                  <div className="ch-sub text-muted">Observaciones</div>
                   {obs}
                 </div>
               )}

@@ -98,7 +98,7 @@ export function LoginView() {
             disabled={loading || !email || !password}
           >
             {loading ? (
-              <><Icon name="refresh" size={16} style={{ animation: "spin 0.7s linear infinite" }} /> Ingresando…</>
+              <><Icon className="spin" name="refresh" size={16} /> Ingresando…</>
             ) : (
               <>Ingresar <Icon name="chevR" size={16} /></>
             )}

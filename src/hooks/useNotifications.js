@@ -3,13 +3,18 @@ import { supabase, getNotificaciones, marcarNotificacionLeida, marcarTodasNotifi
 
 export function useNotifications(userId) {
   const [items, setItems] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
 
   const refresh = useCallback(async () => {
-    if (!userId) { setItems([]); return; }
+    if (!userId) { setItems([]); setLoading(false); return; }
     try {
       setItems(await getNotificaciones(userId));
-    } catch {
-      setItems([]);
+      setError(null);
+    } catch (e) {
+      setError(e?.message || "No se pudieron cargar las notificaciones");
+    } finally {
+      setLoading(false);
     }
   }, [userId]);
 
@@ -42,5 +47,5 @@ export function useNotifications(userId) {
 
   const unreadCount = items.filter((n) => !n.leida).length;
 
-  return { items, unreadCount, markRead, markAllRead };
+  return { items, unreadCount, loading, error, refresh, markRead, markAllRead };
 }

@@ -1,5 +1,6 @@
 import React from 'react';
 import { Icon, clsx, fmt } from '../components.jsx';
+import { Select } from '../ui/Select.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { updateAvance, deleteAvance, insertRecursos, deleteRecursosByAvance, getFotosByParte, uploadFoto, deleteFoto } from '../supabase.js';
 import { getPersonal, getVehiculos } from '../supabase.js';
@@ -82,22 +83,18 @@ function AvanceEditor({ av, etapas, onUpdate, onDelete, onUpdateRecurso, onRemov
         {fases.length > 0 && (
           <div className="field">
             <label>Fase</label>
-            <select className="select" value={av.fase || ""} onChange={(e) => onUpdate(av.id, { fase: e.target.value })}>
-              <option value="">Sin fase</option>
-              {fases.map((f) => <option key={f} value={f}>{f}</option>)}
-            </select>
+            <Select aria-label="Fase" value={av.fase || ""} onChange={(v) => onUpdate(av.id, { fase: v })}
+              options={[{ value: "", label: "Sin fase" }, ...fases]} />
           </div>
         )}
         <div className="field">
           <label>Etapa</label>
-          <select className="select" value={av.nombre_etapa || ""}
-            onChange={(e) => {
-              const et = etapas.find(x => x.name === e.target.value);
-              onUpdate(av.id, { nombre_etapa: e.target.value, fase: et?.tag || av.fase, UM: et?.unit || av.UM });
-            }}>
-            <option value="">Seleccionar…</option>
-            {etapasDeFase.map((e) => <option key={e.id} value={e.name}>{e.name}</option>)}
-          </select>
+          <Select allowEmpty placeholder="Seleccionar…" aria-label="Etapa" value={av.nombre_etapa || ""}
+            onChange={(v) => {
+              const et = etapas.find(x => x.name === v);
+              onUpdate(av.id, { nombre_etapa: v, fase: et?.tag || av.fase, UM: et?.unit || av.UM });
+            }}
+            options={etapasDeFase.map((e) => ({ value: e.name, label: e.name, description: e.tag || undefined }))} />
         </div>
         <div className="field">
           <label>Avance {av.UM ? `(${av.UM})` : ""}</label>
@@ -128,11 +125,8 @@ function AvanceEditor({ av, etapas, onUpdate, onDelete, onUpdateRecurso, onRemov
           <div className="ep-av-grid">
             <div className="field">
               <label>Motivo</label>
-              <select className="select" value={av.motivo_npt || ""}
-                onChange={(e) => onUpdate(av.id, { motivo_npt: e.target.value })}>
-                <option value="">Seleccionar…</option>
-                {NPT_MOTIVOS.map((m) => <option key={m} value={m}>{m}</option>)}
-              </select>
+              <Select allowEmpty placeholder="Seleccionar…" aria-label="Motivo NPT" value={av.motivo_npt || ""}
+                onChange={(v) => onUpdate(av.id, { motivo_npt: v })} options={NPT_MOTIVOS} />
             </div>
             <div className="field">
               <label>Horas</label>
@@ -151,7 +145,7 @@ function AvanceEditor({ av, etapas, onUpdate, onDelete, onUpdateRecurso, onRemov
       {/* Recursos */}
       <div className="ep-recursos">
         {(av.Recursos || []).length > 0 && (
-          <div className="rec-selected-list" style={{ marginBottom: 8 }}>
+          <div className="rec-selected-list mb-2">
             {(av.Recursos || []).map((r) => (
               <RecursoRow key={r.id} r={r}
                 onUpdateHoras={(id, val) => onUpdateRecurso(av.id, id, val)}
@@ -164,7 +158,7 @@ function AvanceEditor({ av, etapas, onUpdate, onDelete, onUpdateRecurso, onRemov
         </button>
         {showAddRec && (
           <div className="ep-add-rec">
-            <div className="rec-tabs" style={{ marginBottom: 8 }}>
+            <div className="rec-tabs mb-2">
               <button className={clsx("rec-tab", recTab === "vehiculo" && "on")} onClick={() => { setRecTab("vehiculo"); setRecSearch(""); }}>
                 <Icon name="truck" size={13} /> Vehículos
               </button>
@@ -173,7 +167,7 @@ function AvanceEditor({ av, etapas, onUpdate, onDelete, onUpdateRecurso, onRemov
               </button>
             </div>
             {pool.length > 5 && (
-              <div className="rec-search-wrap" style={{ marginBottom: 8 }}>
+              <div className="rec-search-wrap mb-2">
                 <Icon name="search" size={13} />
                 <input className="rec-chip-search" placeholder="Buscar…" value={recSearch}
                   onChange={(e) => setRecSearch(e.target.value)} />
@@ -330,7 +324,7 @@ export function EditParteDrawer({ parte, project, onClose, onSaved }) {
             <h2>Editar parte {parte.idCorto ? `#${parte.idCorto}` : `P-${String(parte.num).padStart(3,"0")}`}</h2>
             <p>{project.code} · {project.location}</p>
           </div>
-          <button className="icon-btn" style={{ marginLeft: "auto" }} onClick={onClose}>
+          <button className="icon-btn ml-auto" onClick={onClose}>
             <Icon name="x" size={18} />
           </button>
         </div>
@@ -349,7 +343,7 @@ export function EditParteDrawer({ parte, project, onClose, onSaved }) {
           {(fotos.length > 0 || !parte.id?.startsWith("fecha:")) && (
             <div className="field">
               <label>Fotos del parte <span style={{ fontWeight: 400, color: "var(--on-cream-2)", textTransform: "none" }}>({fotos.length}/4)</span></label>
-              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <div className="row-wrap">
                 {fotos.map((f) => (
                   <div key={f.id} className="hist-foto-wrap">
                     <img src={f.preview || f.url} alt={f.nombre} className="hist-foto-thumb"
@@ -419,13 +413,13 @@ export function EditParteDrawer({ parte, project, onClose, onSaved }) {
 
       {/* Confirmar borrado de avance */}
       {confirmDelAvance && (
-        <div className="scrim" style={{ justifyContent: "center", alignItems: "center", zIndex: 50 }}
+        <div className="scrim scrim-center z-modal"
           onMouseDown={(e) => e.target === e.currentTarget && setConfirmDelAvance(null)}>
           <div className="rec-confirm">
             <p>¿Eliminar este avance del parte?</p>
-            <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", marginTop: 18 }}>
+            <div className="form-actions">
               <button className="btn btn-cream btn-sm" onClick={() => setConfirmDelAvance(null)}>Cancelar</button>
-              <button className="btn btn-sm" style={{ background: "var(--red)", color: "#fff" }}
+              <button className="btn btn-sm btn-danger"
                 onClick={() => deleteAvanceLocal(confirmDelAvance)}>Eliminar</button>
             </div>
           </div>

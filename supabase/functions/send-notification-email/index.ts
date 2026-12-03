@@ -1,62 +1,72 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+import { createClient } from "npm:@supabase/supabase-js@2";
+
+// Dos formas de invocar esta función:
+//
+//  1) Webhook desde la base (header x-webhook-secret): lo usa el trigger
+//     fn_notificar_parte() para avisar de tiempo no productivo (NPT).
+//
+//  2) Desde la app, con el JWT del usuario (header Authorization):
+//     - action "send_parte":   la app lo llama cuando terminó de guardar un parte
+//                              (todas las etapas + fotos). Manda el correo
+//                              "Nuevo parte cargado" con el resumen de etapas y fotos.
+//                              Se envía una sola vez por parte (PartesEmailEnviados).
+//     - action "preview_parte": solo admins. Devuelve el HTML exacto del correo
+//                              para la vista previa (parte real o de ejemplo).
+//     - action "lista_partes":  solo admins. Últimos partes para elegir en la vista previa.
 
 const RESEND_API_KEY = Deno.env.get("RESEND_API_KEY");
 const WEBHOOK_SECRET = Deno.env.get("WEBHOOK_SECRET");
 const FROM_EMAIL = Deno.env.get("NOTIF_FROM_EMAIL") || "onboarding@resend.dev";
 const FROM_NAME = Deno.env.get("NOTIF_FROM_NAME") || "RIBEIRO - LOCACIONES";
 const APP_URL = Deno.env.get("NOTIF_APP_URL") || "https://obras.ribeiro.ar";
+const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
+const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+
+// Las fotos del bucket privado van al correo como links firmados.
+const FOTO_TTL = 60 * 60 * 24 * 30; // 30 días
+const MAX_FOTOS = 9;
 
 const GOLD = "#e7b13a";
 const DARK = "#1a1a2e";
+
+const CORS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+};
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { ...CORS, "Content-Type": "application/json" } });
+
+function esc(v: unknown) {
+  return String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
+}
 
 function formatFecha(fecha) {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(fecha || "");
   return m ? `${m[3]}/${m[2]}/${m[1]}` : (fecha || "-");
 }
 
-function buildHtml({ nombre, proyecto, fecha, etapa, npt_horas, npt_motivo, es_primero, hay_npt }) {
-  const isNpt = hay_npt && !es_primero;
-  const tag = isNpt ? "Tiempo no productivo" : "Parte diario";
-  const heading = isNpt
-    ? `Se registró tiempo no productivo en ${proyecto}`
-    : `Se cargó un nuevo parte en ${proyecto}`;
+const num = (n) => Number(n || 0).toLocaleString("es-AR", { maximumFractionDigits: 2 });
 
-  const infoCols = isNpt
-    ? [
-        { label: "Etapa", value: etapa || "-" },
-        { label: "NPT (hs)", value: `${npt_horas}${npt_motivo ? " · " + npt_motivo : ""}` },
-      ]
-    : [
-        { label: "Proyecto", value: proyecto },
-        { label: "Fecha", value: formatFecha(fecha) },
-      ];
-
-  const cardsHtml = infoCols
-    .map(
-      (c, i) => `
-      <td style="padding:14px 18px;${i > 0 ? "border-left:1px solid #e8e6de;" : ""}">
-        <div style="font-size:11px;font-weight:700;letter-spacing:.04em;color:#8a8a8a;text-transform:uppercase;">${c.label}</div>
-        <div style="font-size:14px;font-weight:700;color:${DARK};margin-top:3px;">${c.value}</div>
-      </td>`
-    )
-    .join("");
-
+// ── Estructura común de los correos ─────────────────────────────────────────
+function layout({ tag, nombre, heading, body, link }) {
   return `
   <div style="background:#f4f2ea;padding:32px 16px;font-family:Segoe UI, Arial, sans-serif;">
-    <div style="max-width:520px;margin:0 auto;background:#ffffff;border-radius:14px;overflow:hidden;border:1px solid #e8e6de;">
-      <div style="background:${DARK};padding:22px 26px;display:flex;align-items:baseline;gap:10px;">
-        <span style="font-size:17px;font-weight:800;color:${GOLD};letter-spacing:.02em;">RIBEIRO</span>
-        <span style="font-size:13px;font-weight:600;color:#cfcfd8;">LOCACIONES</span>
-        <span style="font-size:11px;color:#8a8a97;margin-left:auto;">${tag}</span>
+    <div style="max-width:600px;margin:0 auto;background:#ffffff;border-radius:14px;overflow:hidden;border:1px solid #e8e6de;">
+      <div style="background:${DARK};padding:22px 26px;">
+        <table style="width:100%;border-collapse:collapse;"><tr>
+          <td style="padding:0;"><span style="font-size:17px;font-weight:800;color:${GOLD};letter-spacing:.02em;">RIBEIRO</span>
+            <span style="font-size:13px;font-weight:600;color:#cfcfd8;margin-left:8px;">LOCACIONES</span></td>
+          <td style="padding:0;text-align:right;font-size:11px;color:#8a8a97;">${esc(tag)}</td>
+        </tr></table>
       </div>
       <div style="padding:28px 26px 8px;">
-        <p style="margin:0 0 6px;font-size:13px;color:#6b6b6b;">Hola, <b>${nombre}</b></p>
-        <h1 style="margin:0 0 20px;font-size:19px;line-height:1.35;color:${DARK};">${heading}</h1>
-        <table style="width:100%;border-collapse:collapse;background:#faf9f4;border:1px solid #e8e6de;border-radius:10px;overflow:hidden;">
-          <tr>${cardsHtml}</tr>
-        </table>
+        <p style="margin:0 0 6px;font-size:13px;color:#6b6b6b;">Hola, <b>${esc(nombre)}</b></p>
+        <h1 style="margin:0 0 20px;font-size:19px;line-height:1.35;color:${DARK};">${esc(heading)}</h1>
+        ${body}
         <div style="margin:26px 0 8px;">
-          <a href="${APP_URL}/proyectos/${encodeURIComponent(proyecto)}"
+          <a href="${link}"
              style="display:inline-block;background:${GOLD};color:${DARK};font-weight:700;font-size:13.5px;text-decoration:none;padding:12px 22px;border-radius:8px;">
             Ver en Locaciones →
           </a>
@@ -72,50 +82,314 @@ function buildHtml({ nombre, proyecto, fecha, etapa, npt_horas, npt_motivo, es_p
   </div>`;
 }
 
-Deno.serve(async (req) => {
-  if (req.headers.get("x-webhook-secret") !== WEBHOOK_SECRET) {
-    return new Response("Unauthorized", { status: 401 });
+function infoCards(cols) {
+  const tds = cols.map((c, i) => `
+      <td style="padding:14px 18px;${i > 0 ? "border-left:1px solid #e8e6de;" : ""}">
+        <div style="font-size:11px;font-weight:700;letter-spacing:.04em;color:#8a8a8a;text-transform:uppercase;">${esc(c.label)}</div>
+        <div style="font-size:14px;font-weight:700;color:${DARK};margin-top:3px;">${esc(c.value)}</div>
+      </td>`).join("");
+  return `<table style="width:100%;border-collapse:collapse;background:#faf9f4;border:1px solid #e8e6de;border-radius:10px;overflow:hidden;"><tr>${tds}</tr></table>`;
+}
+
+const sectionTitle = (t) =>
+  `<div style="margin:26px 0 10px;font-size:12px;font-weight:800;letter-spacing:.06em;color:#8a8a8a;text-transform:uppercase;">${esc(t)}</div>`;
+
+// ── Correo NPT (webhook de la base) ─────────────────────────────────────────
+function buildNptHtml({ nombre, proyecto, etapa, npt_horas, npt_motivo }) {
+  return layout({
+    tag: "Tiempo no productivo",
+    nombre,
+    heading: `Se registró tiempo no productivo en ${proyecto}`,
+    body: infoCards([
+      { label: "Etapa", value: etapa || "-" },
+      { label: "NPT (hs)", value: `${npt_horas}${npt_motivo ? " · " + npt_motivo : ""}` },
+    ]),
+    link: `${APP_URL}/proyectos/${encodeURIComponent(proyecto)}`,
+  });
+}
+
+// ── Correo "Nuevo parte cargado" con resumen de etapas y fotos ──────────────
+// datos: { proyecto, fecha, etapas: [{ nombre, fase, avance, um, acumulado, total }],
+//          npt: [{ etapa, horas, motivo, detalle }], observaciones, fotos: [{ url, nombre }], fotosTotal }
+export function buildParteHtml(nombre, datos) {
+  const { proyecto, fecha, etapas, npt, observaciones, fotos, fotosTotal } = datos;
+  const totalNpt = npt.reduce((s, n) => s + (Number(n.horas) || 0), 0);
+
+  let body = infoCards([
+    { label: "Proyecto", value: proyecto },
+    { label: "Fecha", value: formatFecha(fecha) },
+    { label: "Etapas", value: String(etapas.length) },
+    { label: "Fotos", value: String(fotosTotal) },
+  ]);
+
+  // Resumen de etapas
+  body += sectionTitle("Resumen de etapas");
+  if (!etapas.length) {
+    body += `<p style="margin:0;font-size:13px;color:#8a8a8a;">El parte no registra avance de etapas.</p>`;
+  } else {
+    const rows = etapas.map((e) => {
+      const pct = e.total > 0 ? Math.min(Math.round((e.acumulado / e.total) * 100), 100) : null;
+      const bar = pct === null ? "" : `
+        <div style="height:5px;background:#eeece4;border-radius:3px;margin-top:5px;overflow:hidden;">
+          <div style="height:5px;width:${pct}%;background:${GOLD};border-radius:3px;"></div>
+        </div>`;
+      return `
+      <tr>
+        <td style="padding:10px 12px;border-top:1px solid #eeece4;vertical-align:top;">
+          <div style="font-size:13.5px;font-weight:600;color:${DARK};">${esc(e.nombre)}</div>
+          ${e.fase ? `<div style="font-size:11.5px;color:#8a8a8a;margin-top:2px;">${esc(e.fase)}</div>` : ""}
+        </td>
+        <td style="padding:10px 12px;border-top:1px solid #eeece4;vertical-align:top;text-align:right;white-space:nowrap;font-size:13.5px;font-weight:700;color:#3f8a3f;">
+          +${num(e.avance)} ${esc(e.um)}
+        </td>
+        <td style="padding:10px 12px;border-top:1px solid #eeece4;vertical-align:top;text-align:right;white-space:nowrap;font-size:12.5px;color:#555;min-width:120px;">
+          ${num(e.acumulado)}${e.total > 0 ? ` / ${num(e.total)}` : ""} ${esc(e.um)}${pct !== null ? ` · <b>${pct}%</b>` : ""}
+          ${bar}
+        </td>
+      </tr>`;
+    }).join("");
+    body += `
+      <table style="width:100%;border-collapse:collapse;border:1px solid #e8e6de;border-radius:10px;overflow:hidden;">
+        <tr style="background:#faf9f4;">
+          <th style="padding:9px 12px;text-align:left;font-size:11px;color:#8a8a8a;text-transform:uppercase;letter-spacing:.04em;">Etapa</th>
+          <th style="padding:9px 12px;text-align:right;font-size:11px;color:#8a8a8a;text-transform:uppercase;letter-spacing:.04em;">Este parte</th>
+          <th style="padding:9px 12px;text-align:right;font-size:11px;color:#8a8a8a;text-transform:uppercase;letter-spacing:.04em;">Acumulado</th>
+        </tr>
+        ${rows}
+      </table>`;
   }
 
-  if (!RESEND_API_KEY) {
-    return new Response("RESEND_API_KEY no configurada", { status: 500 });
+  // NPT
+  if (npt.length) {
+    body += sectionTitle(`Tiempo no productivo · ${num(totalNpt)} hs`);
+    body += npt.map((n) => `
+      <div style="padding:10px 14px;margin-bottom:6px;background:#fdf1ef;border-left:3px solid #e2493b;border-radius:4px;font-size:13px;color:#5a2a24;">
+        <b>${num(n.horas)} hs</b> · ${esc(n.etapa || "Sin ítem")}${n.motivo ? ` — ${esc(n.motivo)}` : ""}
+        ${n.detalle ? `<div style="font-size:12px;color:#8a5a54;margin-top:3px;">${esc(n.detalle)}</div>` : ""}
+      </div>`).join("");
   }
 
+  // Observaciones
+  if (observaciones) {
+    body += sectionTitle("Observaciones");
+    body += `<div style="padding:12px 14px;background:#faf9f4;border:1px solid #e8e6de;border-radius:8px;font-size:13px;color:#444;line-height:1.5;white-space:pre-wrap;">${esc(observaciones)}</div>`;
+  }
+
+  // Fotos
+  if (fotos.length) {
+    body += sectionTitle(`Fotos del parte · ${fotosTotal}`);
+    const celdas = fotos.map((f) => `
+      <td style="padding:4px;width:33.33%;vertical-align:top;">
+        <a href="${f.url}" style="display:block;text-decoration:none;">
+          <img src="${f.url}" alt="${esc(f.nombre || "Foto")}" width="176"
+               style="display:block;width:100%;max-width:176px;height:132px;object-fit:cover;border-radius:8px;border:1px solid #e8e6de;" />
+        </a>
+      </td>`);
+    const filas = [];
+    for (let i = 0; i < celdas.length; i += 3) {
+      const fila = celdas.slice(i, i + 3);
+      while (fila.length < 3) fila.push(`<td style="padding:4px;width:33.33%;"></td>`);
+      filas.push(`<tr>${fila.join("")}</tr>`);
+    }
+    body += `<table style="width:100%;border-collapse:collapse;margin:0 -4px;">${filas.join("")}</table>`;
+    if (fotosTotal > fotos.length) {
+      body += `<p style="margin:8px 0 0;font-size:12px;color:#8a8a8a;">Y ${fotosTotal - fotos.length} foto${fotosTotal - fotos.length !== 1 ? "s" : ""} más en la app.</p>`;
+    }
+    body += `<p style="margin:6px 0 0;font-size:11px;color:#aaa;">Los links de las fotos vencen a los 30 días.</p>`;
+  }
+
+  return layout({
+    tag: "Parte diario",
+    nombre,
+    heading: `Se cargó un nuevo parte en ${proyecto}`,
+    body,
+    link: `${APP_URL}/proyectos/${encodeURIComponent(proyecto)}/historial`,
+  });
+}
+
+const parteSubject = (proyecto, fecha) => `Nuevo parte cargado — ${proyecto} · ${formatFecha(fecha)}`;
+
+// ── Datos del parte desde la base ───────────────────────────────────────────
+async function datosParte(db, parteId) {
+  const { data: avances, error } = await db.from("Avance").select("*").eq("ID_Parte", parteId);
+  if (error) throw error;
+  if (!avances?.length) return null;
+
+  const proyecto = avances[0].ID_Proyecto;
+  const fecha = avances[0].fecha_avance;
+  const observaciones = avances.find((a) => a.observaciones_parte)?.observaciones_parte || "";
+
+  const conEtapa = avances.filter((a) => a.nombre_etapa && Number(a.total_avance));
+  const nombres = [...new Set(conEtapa.map((a) => a.nombre_etapa))];
+
+  const [{ data: etapasDB }, { data: acumDB }, { data: fotosDB }] = await Promise.all([
+    db.from("Etapas").select("nombre_etapa, fase, UM, total").eq("ID_Proyecto", proyecto),
+    nombres.length
+      ? db.from("Avance").select("nombre_etapa, total_avance").eq("ID_Proyecto", proyecto).in("nombre_etapa", nombres)
+      : Promise.resolve({ data: [] }),
+    db.from("FotosPartes").select("url, nombre, orden").eq("ID_Parte", parteId).order("orden"),
+  ]);
+
+  const etapas = nombres.map((n) => {
+    const et = (etapasDB || []).find((e) => e.nombre_etapa === n);
+    const delParte = conEtapa.filter((a) => a.nombre_etapa === n);
+    return {
+      nombre: n,
+      fase: et?.fase || delParte[0]?.fase || "",
+      um: et?.UM || delParte[0]?.UM || "",
+      avance: delParte.reduce((s, a) => s + (Number(a.total_avance) || 0), 0),
+      acumulado: (acumDB || []).filter((a) => a.nombre_etapa === n).reduce((s, a) => s + (Number(a.total_avance) || 0), 0),
+      total: Number(et?.total) || 0,
+    };
+  });
+
+  const npt = avances.filter((a) => Number(a.tiempo_npt) > 0).map((a) => ({
+    etapa: a.nombre_etapa || "", horas: Number(a.tiempo_npt), motivo: a.motivo_npt || "", detalle: a.detalle_npt || "",
+  }));
+
+  let fotos = [];
+  const fotosTotal = fotosDB?.length || 0;
+  if (fotosTotal) {
+    const sel = fotosDB.slice(0, MAX_FOTOS);
+    const { data: firmadas } = await db.storage.from("partes-fotos").createSignedUrls(sel.map((f) => f.url), FOTO_TTL);
+    fotos = sel.map((f, i) => ({ nombre: f.nombre, url: firmadas?.[i]?.signedUrl })).filter((f) => f.url);
+  }
+
+  return { proyecto, fecha, etapas, npt, observaciones, fotos, fotosTotal };
+}
+
+function datosEjemplo() {
+  return {
+    proyecto: "LOC-EJEMPLO",
+    fecha: new Date().toISOString().slice(0, 10),
+    etapas: [
+      { nombre: "Construccion Terraplen B", fase: "Terraplen B", um: "m³", avance: 1250, acumulado: 18400, total: 55151 },
+      { nombre: "Enripiado de camino", fase: "Terraplen A", um: "m³", avance: 120, acumulado: 540, total: 813 },
+      { nombre: "Flowline", fase: "Terraplen A", um: "m²", avance: 45, acumulado: 300, total: 300 },
+    ],
+    npt: [{ etapa: "Construccion Terraplen B", horas: 2, motivo: "Lluvia", detalle: "Se suspendió el movimiento de suelo hasta las 10 hs" }],
+    observaciones: "Ingresó la segunda motoniveladora. Se coordina ensayo de compactación para mañana.",
+    fotos: [1, 2, 3, 4].map((i) => ({ nombre: `Foto ${i}`, url: `https://placehold.co/352x264/e8e6de/8a8a8a?text=Foto+${i}` })),
+    fotosTotal: 4,
+  };
+}
+
+async function destinatariosParte(db) {
+  const { data: cfg, error } = await db.from("NotificacionesConfig").select("destinatario_id").eq("tipo", "parte_cargado");
+  if (error) throw error;
+  const ids = [...new Set((cfg || []).map((c) => c.destinatario_id))];
+  if (!ids.length) return [];
+  const { data: perfiles } = await db.from("profiles").select("id, nombre").in("id", ids);
+  const usuarios = await Promise.all(ids.map((id) => db.auth.admin.getUserById(id).then((r) => r.data?.user).catch(() => null)));
+  return usuarios.filter((u) => u?.email).map((u) => ({
+    email: u.email,
+    nombre: (perfiles || []).find((p) => p.id === u.id)?.nombre || "Administrador",
+  }));
+}
+
+async function enviar(destinatarios, subject, htmlFor) {
+  return Promise.all(destinatarios.map(async (d) => {
+    const res = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${RESEND_API_KEY}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ from: `${FROM_NAME} <${FROM_EMAIL}>`, to: [d.email], subject, html: htmlFor(d) }),
+    });
+    return { email: d.email, ok: res.ok, status: res.status };
+  }));
+}
+
+// ── Webhook (NPT) ───────────────────────────────────────────────────────────
+async function handleWebhook(req) {
+  if (!RESEND_API_KEY) return new Response("RESEND_API_KEY no configurada", { status: 500 });
   const payload = await req.json();
-  const { proyecto, fecha, etapa, npt_horas, npt_motivo, es_primero, hay_npt, destinatarios } = payload;
+  const { proyecto, etapa, npt_horas, npt_motivo, hay_npt, destinatarios } = payload;
 
-  if (!Array.isArray(destinatarios) || destinatarios.length === 0) {
-    return new Response("Sin destinatarios", { status: 200 });
-  }
+  // El correo de "parte cargado" ahora lo dispara la app al terminar de guardar
+  // el parte (con etapas y fotos). Por compatibilidad, el webhook solo maneja NPT.
+  if (!hay_npt) return new Response("Ignorado: el correo de parte lo envía la app", { status: 200 });
+  if (!Array.isArray(destinatarios) || destinatarios.length === 0) return new Response("Sin destinatarios", { status: 200 });
 
-  const subject = hay_npt && !es_primero
-    ? `NPT registrado — ${proyecto}`
-    : `Nuevo parte cargado — ${proyecto}`;
-
-  const results = await Promise.all(
-    destinatarios.map(async (d) => {
-      const html = buildHtml({ nombre: d.nombre, proyecto, fecha, etapa, npt_horas, npt_motivo, es_primero, hay_npt });
-      const res = await fetch("https://api.resend.com/emails", {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${RESEND_API_KEY}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          from: `${FROM_NAME} <${FROM_EMAIL}>`,
-          to: [d.email],
-          subject,
-          html,
-        }),
-      });
-      return { email: d.email, ok: res.ok, status: res.status };
-    })
-  );
-
+  const results = await enviar(destinatarios, `NPT registrado — ${proyecto}`,
+    (d) => buildNptHtml({ nombre: d.nombre, proyecto, etapa, npt_horas, npt_motivo }));
   const failed = results.filter((r) => !r.ok);
-  if (failed.length) {
-    return new Response(JSON.stringify({ failed }), { status: 502 });
+  if (failed.length) return new Response(JSON.stringify({ failed }), { status: 502 });
+  return new Response("OK", { status: 200 });
+}
+
+// ── Llamadas desde la app ───────────────────────────────────────────────────
+async function handleApp(req) {
+  const db = createClient(SUPABASE_URL, SERVICE_KEY, { auth: { persistSession: false } });
+
+  const token = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
+  if (!token) return json({ error: "No autenticado" }, 401);
+  const { data: who, error: whoErr } = await db.auth.getUser(token);
+  if (whoErr || !who?.user) return json({ error: "Sesión inválida" }, 401);
+  const { data: perfil } = await db.from("profiles").select("rol").eq("id", who.user.id).single();
+  const esAdmin = perfil?.rol === "admin";
+
+  let body;
+  try { body = await req.json(); } catch { return json({ error: "Cuerpo inválido" }, 400); }
+  const { action, parte_id } = body || {};
+
+  if (action === "lista_partes") {
+    if (!esAdmin) return json({ error: "Solo administradores" }, 403);
+    const { data, error } = await db.from("Avance")
+      .select("ID_Parte, ID_Proyecto, fecha_avance, created_at, nombre_etapa")
+      .not("ID_Parte", "is", null)
+      .order("created_at", { ascending: false })
+      .limit(400);
+    if (error) return json({ error: error.message }, 500);
+    const map = new Map();
+    for (const a of data || []) {
+      if (!map.has(a.ID_Parte)) map.set(a.ID_Parte, { parte_id: a.ID_Parte, proyecto: a.ID_Proyecto, fecha: a.fecha_avance, created_at: a.created_at, etapas: 0 });
+      if (a.nombre_etapa) map.get(a.ID_Parte).etapas++;
+    }
+    return json({ partes: [...map.values()].slice(0, 40) });
   }
 
-  return new Response("OK", { status: 200 });
+  if (action === "preview_parte") {
+    if (!esAdmin) return json({ error: "Solo administradores" }, 403);
+    const datos = parte_id ? await datosParte(db, parte_id) : datosEjemplo();
+    if (!datos) return json({ error: "No se encontró el parte" }, 404);
+    const destinatarios = await destinatariosParte(db);
+    const nombre = destinatarios[0]?.nombre || "Administrador";
+    return json({ subject: parteSubject(datos.proyecto, datos.fecha), html: buildParteHtml(nombre, datos), destinatarios });
+  }
+
+  if (action === "send_parte") {
+    if (!parte_id) return json({ error: "Falta el parte" }, 400);
+    if (!RESEND_API_KEY) return json({ error: "RESEND_API_KEY no configurada" }, 500);
+    const datos = await datosParte(db, parte_id);
+    if (!datos) return json({ error: "No se encontró el parte" }, 404);
+
+    // Una sola vez por parte
+    const { error: dupErr } = await db.from("PartesEmailEnviados").insert({ ID_Parte: parte_id });
+    if (dupErr) {
+      if (dupErr.code === "23505") return json({ skipped: true, reason: "ya enviado" });
+      return json({ error: dupErr.message }, 500);
+    }
+
+    const destinatarios = await destinatariosParte(db);
+    if (!destinatarios.length) return json({ ok: true, enviados: 0 });
+    const results = await enviar(destinatarios, parteSubject(datos.proyecto, datos.fecha), (d) => buildParteHtml(d.nombre, datos));
+    const failed = results.filter((r) => !r.ok);
+    if (failed.length) return json({ failed }, 502);
+    return json({ ok: true, enviados: results.length });
+  }
+
+  return json({ error: "Acción desconocida" }, 400);
+}
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
+  try {
+    if (req.headers.get("x-webhook-secret")) {
+      if (req.headers.get("x-webhook-secret") !== WEBHOOK_SECRET) return new Response("Unauthorized", { status: 401 });
+      return await handleWebhook(req);
+    }
+    return await handleApp(req);
+  } catch (e) {
+    console.error(e);
+    return json({ error: e?.message || "Error interno" }, 500);
+  }
 });

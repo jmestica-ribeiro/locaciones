@@ -24,7 +24,7 @@ export function NovedadesView() {
               </div>
               <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 4 }}>
                 <div className="feed-delta">{n.delta}</div>
-                {n.pending && <span style={{ fontSize: 10, color: "var(--gold)", fontWeight: 600, letterSpacing: "0.04em" }}>PENDIENTE</span>}
+                {n.pending && <span style={{ fontSize: 11, color: "var(--gold)", fontWeight: 600, letterSpacing: "0.04em" }}>PENDIENTE</span>}
               </div>
             </div>
           ))}

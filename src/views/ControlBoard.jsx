@@ -7,6 +7,7 @@ import {
   XAxis, YAxis, CartesianGrid, Tooltip, PolarAngleAxis, ReferenceLine,
 } from 'recharts';
 import { Icon, fmt, clsx, ActividadHeatmap } from '../components.jsx';
+import { AnimatedNumber } from '../ui/AnimatedNumber.jsx';
 import { CurvasPlanDrawer } from '../drawers/CurvasPlanDrawer.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { getCurvasByProyecto, getMotivosNPT, setMotivoNPT } from '../supabase.js';
@@ -117,6 +118,96 @@ function computeFilteredData(avances, etapasRaw, palette) {
     etapasFin: etapas.filter((e) => e.total > 0 && e.done >= e.total).length,
     etapasPlan: etapas.length,
   };
+}
+
+// ── Certificación estimada (solo administradores) ─────────────────────────
+// Actual: cantidad ejecutada (con tope en el total contractual) × costo unitario.
+// Proyectada: cantidad total de la etapa × costo unitario.
+const money = (n) => n.toLocaleString("es-AR", { style: "currency", currency: "ARS", maximumFractionDigits: 0 });
+
+function CertificacionCard({ etapas }) {
+  const filas = etapas.map((e) => {
+    const ejecutado = e.total > 0 ? Math.min(e.done, e.total) : e.done;
+    return { ...e, actual: ejecutado * e.costo, proyectado: e.total * e.costo };
+  });
+  const actual = filas.reduce((s, f) => s + f.actual, 0);
+  const proyectado = filas.reduce((s, f) => s + f.proyectado, 0);
+  const saldo = Math.max(proyectado - actual, 0);
+  const pct = proyectado > 0 ? Math.round((actual / proyectado) * 1000) / 10 : 0;
+  const sinCosto = etapas.filter((e) => !e.costo).length;
+
+  return (
+    <section className="card col-12 cert-card">
+      <div className="card-head">
+        <div className="ch-icon"><Icon name="money" size={20} /></div>
+        <div><h2>Certificación estimada</h2><div className="ch-sub">Cantidad ejecutada × costo unitario de cada etapa</div></div>
+        <div className="ch-right">
+          <span className="pill pill-dim pill-sm"><Icon name="user" size={12} /> Solo administradores</span>
+        </div>
+      </div>
+
+      <div className="cert-body">
+        <div className="cert-kpis">
+          <div className="cert-kpi">
+            <div className="cert-lbl">Certificación actual</div>
+            <div className="cert-val cert-gold"><AnimatedNumber value={actual} format={money} /></div>
+            <div className="cert-sub">{pct.toLocaleString("es-AR")}% del proyectado</div>
+          </div>
+          <div className="cert-kpi">
+            <div className="cert-lbl">Proyectado a fin de obra</div>
+            <div className="cert-val"><AnimatedNumber value={proyectado} format={money} /></div>
+            <div className="cert-sub">Cantidad total × costo unitario</div>
+          </div>
+          <div className="cert-kpi">
+            <div className="cert-lbl">Saldo a certificar</div>
+            <div className="cert-val cert-dim"><AnimatedNumber value={saldo} format={money} /></div>
+            <div className="cert-sub">Proyectado − actual</div>
+          </div>
+        </div>
+
+        <div className="cert-bar"><span style={{ width: `${Math.min(pct, 100)}%` }} /></div>
+
+        {sinCosto > 0 && (
+          <div className="cert-warn">
+            <Icon name="alert" size={13} />
+            {sinCosto === etapas.length
+              ? "Ninguna etapa tiene costo unitario cargado. Completalo en Configuración del proyecto."
+              : `${sinCosto} etapa${sinCosto !== 1 ? "s" : ""} sin costo unitario: no suman a la certificación.`}
+          </div>
+        )}
+
+        {etapas.length > 0 && (
+          <div className="cert-table-wrap">
+            <table className="cert-table tbl-cards">
+              <thead>
+                <tr>
+                  <th>Etapa</th>
+                  <th className="num">Ejecutado</th>
+                  <th className="num">Costo unit.</th>
+                  <th className="num">Actual</th>
+                  <th className="num">Proyectado</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filas.map((f) => (
+                  <tr key={f.id}>
+                    <td className="td-main">
+                      <div className="cert-et">{f.name}</div>
+                      {f.tag && <div className="cert-tag">{f.tag}</div>}
+                    </td>
+                    <td className="num" data-label="Ejecutado">{fmt(f.done)} / {f.total ? fmt(f.total) : "—"} {f.unit}</td>
+                    <td className="num" data-label="Costo unit.">{f.costo ? money(f.costo) : "—"}</td>
+                    <td className="num cert-gold" data-label="Actual">{money(f.actual)}</td>
+                    <td className="num" data-label="Proyectado">{money(f.proyectado)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </section>
+  );
 }
 
 export function ControlBoard() {
@@ -331,13 +422,13 @@ export function ControlBoard() {
               </RadialBarChart>
             </ResponsiveContainer>
             <div className="gauge-center">
-              <div className="gv">{totalPct}<span style={{ fontSize: 20, color: "var(--ink-3)" }}>%</span></div>
+              <div className="gv"><AnimatedNumber value={totalPct} /><span className="gv-unit">%</span></div>
               <div className="gl">{d.etapasFin}/{d.etapasPlan} etapas</div>
             </div>
           </div>
-          <div style={{ display: "flex", justifyContent: "space-around", padding: "0 18px 18px", color: "var(--ink-3)", fontSize: 12 }}>
-            <span><b style={{ color: "var(--gold-2)", fontFamily: "Sora" }}>{d.etapasPlan}</b> planificadas</span>
-            <span><b style={{ color: "var(--green)", fontFamily: "Sora" }}>{d.etapasFin}</b> finalizadas</span>
+          <div className="gauge-stats">
+            <span><b className="gs-plan">{d.etapasPlan}</b> planificadas</span>
+            <span><b className="gs-fin">{d.etapasFin}</b> finalizadas</span>
           </div>
         </section>
 
@@ -361,12 +452,12 @@ export function ControlBoard() {
                 <div><h2>Curva de avance</h2><div className="ch-sub">Acumulado real vs. planificado</div></div>
                 <div className="ch-right">
                   {curvasPlan.map((c, i) => (
-                    <span key={c.id} className="pill pill-dim" style={{ fontSize: 11 }}>
+                    <span key={c.id} className="pill pill-dim pill-sm">
                       <span className="status-dot" style={{ background: CURVE_COLORS[i % CURVE_COLORS.length] }} /> {c.nombre}
                     </span>
                   ))}
                   {d.curve.length > 0 && (
-                    <span className="pill pill-green" style={{ fontSize: 11 }}>
+                    <span className="pill pill-green pill-sm">
                       <span className="status-dot" style={{ background: "var(--green)" }} /> Real
                     </span>
                   )}
@@ -377,7 +468,7 @@ export function ControlBoard() {
               </div>
               <div className="chart-box" style={{ height: 230 }}>
                 {!hasData ? (
-                  <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", height: "100%", gap: 10, color: "var(--ink-3)", fontSize: 13 }}>
+                  <div className="chart-empty">
                     Sin datos. Cargá avances o agregá una curva planificada.
                     <button className="btn btn-ghost btn-sm" onClick={() => setShowCurvas(true)}>
                       <Icon name="plus" size={14} /> Agregar curva planificada
@@ -408,6 +499,8 @@ export function ControlBoard() {
           );
         })()}
 
+        {isAdmin && <CertificacionCard etapas={project.etapas} />}
+
         <ActividadHeatmap diasConCarga={diasConCargaProyecto} className="col-12" />
         </>}
 
@@ -419,12 +512,12 @@ export function ControlBoard() {
             <div><h2>Avance por etapa</h2><div className="ch-sub">% ejecutado sobre lo planificado{hasFilters ? " · filtrado" : ""}</div></div>
             <div className="ch-right">
               {stageData.some((d) => d.reprocesada) && (
-                <span className="pill" style={{ background: "rgba(226,73,59,0.15)", color: "#e2493b", fontSize: 11 }}>
+                <span className="pill pill-sm pill-alert">
                   <Icon name="alert" size={12} /> {stageData.filter((d) => d.reprocesada).length} reprocesada{stageData.filter((d) => d.reprocesada).length > 1 ? "s" : ""}
                 </span>
               )}
-              <span className="pill pill-dim" style={{ fontSize: 11 }}>
-                <span style={{ display: "inline-block", width: 12, height: 2, background: "rgba(255,255,255,0.4)", borderTop: "2px dashed rgba(255,255,255,0.4)", marginRight: 4 }} />
+              <span className="pill pill-dim pill-sm">
+                <span className="lg-dash" />
                 100% planificado
               </span>
             </div>
@@ -447,7 +540,7 @@ export function ControlBoard() {
                   );
                 }} cursor={{ fill: "rgba(255,255,255,0.04)" }} />
                 <ReferenceLine x={100} stroke="#e2493b" strokeDasharray="5 3" strokeWidth={1.5}
-                  label={{ value: "100%", position: "insideTopRight", fontSize: 10, fill: "#e2493b", fontWeight: "bold", offset: 6 }} />
+                  label={{ value: "100%", position: "insideTopRight", fontSize: 11, fill: "#e2493b", fontWeight: "bold", offset: 6 }} />
                 <RBar dataKey="Ejecutado" radius={[0, 6, 6, 0]} barSize={18} label={{ position: "right", fontSize: 11, fill: "#cfc7b6", formatter: (v) => `${v}%` }}>
                   {stageData.map((d, i) => <Cell key={i} fill={d.color} />)}
                 </RBar>
@@ -466,7 +559,7 @@ export function ControlBoard() {
           </div>
           <div className="chart-box" style={{ height: 220 }}>
             {d.velocity.length === 0 ? (
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "center", height: "100%", color: "var(--ink-3)", fontSize: 13 }}>Sin datos suficientes.</div>
+              <div className="chart-empty">Sin datos suficientes.</div>
             ) : (
               <ResponsiveContainer width="100%" height="100%">
                 <LineChart data={d.velocity} margin={{ top: 8, right: 16, left: -14, bottom: 0 }}>
@@ -481,7 +574,7 @@ export function ControlBoard() {
                   <Tooltip content={<ChartTip unit="%" />} />
                   {d.avgDailyPct > 0 && (
                     <ReferenceLine y={d.avgDailyPct} stroke="rgba(231,177,58,0.5)" strokeDasharray="4 3"
-                      label={{ value: `Prom. ${d.avgDailyPct}%`, position: "insideTopRight", fontSize: 10, fill: "var(--gold-2)" }} />
+                      label={{ value: `Prom. ${d.avgDailyPct}%`, position: "insideTopRight", fontSize: 11, fill: "var(--gold-2)" }} />
                   )}
                   <Line type="monotone" dataKey="Velocidad" stroke="url(#velColor)" strokeWidth={2.5} dot={{ r: 4, fill: "#5b9fd4", strokeWidth: 0 }} activeDot={{ r: 5 }} />
                 </LineChart>
@@ -503,7 +596,7 @@ export function ControlBoard() {
               </div>
             </div>
           </div>
-          <div style={{ padding: "8px 22px 18px" }}>
+          <div className="card-pad-b">
             {d.etapas.filter((e) => e.total > 0).map((e) => {
               const pct = Math.min(100, e.total > 0 ? Math.round((e.done / e.total) * 100) : 0);
               const restante = Math.max(0, e.total - e.done);
@@ -518,7 +611,7 @@ export function ControlBoard() {
                   <div className="forecast-eta">
                     {pct >= 100 ? <span style={{ color: "var(--green)" }}>✓ Completa</span>
                       : diasEtapa != null ? <span>~{diasEtapa}d</span>
-                      : <span style={{ opacity: 0.4 }}>—</span>}
+                      : <span className="text-muted">—</span>}
                   </div>
                 </div>
               );
@@ -536,7 +629,7 @@ export function ControlBoard() {
           </div>
           <div className="chart-box" style={{ height: 280 }}>
             {!d.recursos.recursosRanking?.length ? (
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "center", height: "100%", color: "var(--ink-3)", fontSize: 13 }}>Sin horas registradas{hasFilters ? " en el filtro" : " aún"}.</div>
+              <div className="chart-empty">Sin horas registradas{hasFilters ? " en el filtro" : " aún"}.</div>
             ) : (
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={d.recursos.recursosRanking} layout="vertical" margin={{ top: 4, right: 50, left: 12, bottom: 0 }} barCategoryGap={10}>
@@ -552,9 +645,9 @@ export function ControlBoard() {
             )}
           </div>
           {d.recursos.recursosRanking?.length > 0 && (
-            <div style={{ display: "flex", gap: 16, padding: "0 22px 16px", fontSize: 11.5, color: "var(--ink-3)" }}>
-              <span><span style={{ display: "inline-block", width: 10, height: 10, borderRadius: 2, background: "#e7b13a", marginRight: 5 }} />Vehículos</span>
-              <span><span style={{ display: "inline-block", width: 10, height: 10, borderRadius: 2, background: "#5b9fd4", marginRight: 5 }} />Personal</span>
+            <div className="chart-legend-row">
+              <span><span className="lg-sw" style={{ background: "#e7b13a" }} />Vehículos</span>
+              <span><span className="lg-sw" style={{ background: "#5b9fd4" }} />Personal</span>
             </div>
           )}
         </section>
@@ -563,8 +656,8 @@ export function ControlBoard() {
             <div className="ch-icon"><Icon name="resources" size={20} /></div>
             <div><h2>Recursos</h2><div className="ch-sub">Distribución en obra</div></div>
           </div>
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "center" }}>
-            <div className="chart-box gauge-wrap" style={{ height: 220, width: "55%" }}>
+          <div className="gauge-split">
+            <div className="chart-box gauge-wrap" style={{ height: 220 }}>
               <ResponsiveContainer width="100%" height="100%">
                 <PieChart>
                   <Pie data={d.recursos.distrib} dataKey="value" nameKey="name" innerRadius="62%" outerRadius="92%" paddingAngle={3} stroke="none">
@@ -574,11 +667,11 @@ export function ControlBoard() {
                 </PieChart>
               </ResponsiveContainer>
               <div className="gauge-center">
-                <div className="gv" style={{ fontSize: 32 }}>{resTotal}</div>
+                <div className="gv" style={{ fontSize: 32 }}><AnimatedNumber value={resTotal} /></div>
                 <div className="gl">recursos</div>
               </div>
             </div>
-            <div className="legend" style={{ flex: 1 }}>
+            <div className="legend flex-1">
               {d.recursos.distrib.map((item, i) => (
                 <div className="legend-item" key={i}>
                   <span className="sw" style={{ background: item.color }} />
@@ -602,14 +695,14 @@ export function ControlBoard() {
                 <div className="ch-icon"><Icon name="report" size={20} /></div>
                 <div><h2>Producción diaria por parte</h2><div className="ch-sub">Últimos 10 días · por fase{hasFilters ? " · filtrado" : ""}</div></div>
                 {faseKeys.length > 0 && (
-                  <div className="ch-right" style={{ gap: 14 }}>
-                    {faseKeys.map((k) => <span className="legend-item" key={k} style={{ fontSize: 12 }}><span className="sw" style={{ background: faseColor(k) }} /><span className="ll">{k}</span></span>)}
+                  <div className="ch-right gap-14">
+                    {faseKeys.map((k) => <span className="legend-item text-caption" key={k}><span className="sw" style={{ background: faseColor(k) }} /><span className="ll">{k}</span></span>)}
                   </div>
                 )}
               </div>
               <div className="chart-box" style={{ height: 250 }}>
                 {d.daily.length === 0 ? (
-                  <div style={{ display: "flex", alignItems: "center", justifyContent: "center", height: "100%", color: "var(--ink-3)", fontSize: 13 }}>Sin partes{hasFilters ? " en el filtro" : " cargados aún"}.</div>
+                  <div className="chart-empty">Sin partes{hasFilters ? " en el filtro" : " cargados aún"}.</div>
                 ) : (
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={d.daily} margin={{ top: 4, right: 12, left: -10, bottom: 0 }} barCategoryGap="28%">
@@ -642,20 +735,20 @@ export function ControlBoard() {
           return (
             <>
               <div className="npt-kpis col-12">
-                <div className="npt-kpi"><div className="npt-kpi-val">{totalHs}</div><div className="npt-kpi-lbl"><Icon name="clock" size={13} /> Total horas NPT</div></div>
-                <div className="npt-kpi"><div className="npt-kpi-val">{d.npt.length}</div><div className="npt-kpi-lbl"><Icon name="alert" size={13} /> Factores distintos</div></div>
+                <div className="npt-kpi"><div className="npt-kpi-val"><AnimatedNumber value={totalHs} /></div><div className="npt-kpi-lbl"><Icon name="clock" size={13} /> Total horas NPT</div></div>
+                <div className="npt-kpi"><div className="npt-kpi-val"><AnimatedNumber value={d.npt.length} /></div><div className="npt-kpi-lbl"><Icon name="alert" size={13} /> Factores distintos</div></div>
                 <div className="npt-kpi"><div className="npt-kpi-val" style={{ fontSize: peor?.motivo?.length > 14 ? 18 : 24 }}>{peor ? peor.motivo : "—"}</div><div className="npt-kpi-lbl"><Icon name="target" size={13} /> Factor más impactante · {peor ? peor.horas + " hs" : ""}</div></div>
                 <div className="npt-kpi"><div className="npt-kpi-val" style={{ color: totalHs > 0 ? "#e2493b" : "var(--ink)" }}>{d.progress > 0 ? Math.round((totalHs / d.progress) * 10) / 10 : 0}</div><div className="npt-kpi-lbl"><Icon name="gauge" size={13} /> hs NPT / % avance</div></div>
               </div>
 
               <section className="card col-12">
                 <div className="card-head">
-                  <div className="ch-icon" style={{ background: "rgba(226,73,59,0.15)", color: "#e2493b" }}><Icon name="alert" size={20} /></div>
+                  <div className="ch-icon ch-icon-alert"><Icon name="alert" size={20} /></div>
                   <div><h2>Análisis de NPT</h2><div className="ch-sub">Tiempo no productivo · {totalHs} hs totales{hasFilters ? " · filtrado" : ""}</div></div>
                 </div>
                 <div className="chart-box" style={{ height: 220 }}>
                   {nptClasificado.length === 0 ? (
-                    <div style={{ display: "flex", alignItems: "center", justifyContent: "center", height: "100%", color: "var(--ink-3)", fontSize: 13 }}>Sin registros de NPT{hasFilters ? " en el filtro" : ""}.</div>
+                    <div className="chart-empty">Sin registros de NPT{hasFilters ? " en el filtro" : ""}.</div>
                   ) : (
                     <ResponsiveContainer width="100%" height="100%">
                       <BarChart data={nptClasificado} layout="vertical" margin={{ top: 4, right: 40, left: 12, bottom: 0 }} barCategoryGap={12}>
@@ -678,12 +771,12 @@ export function ControlBoard() {
 
               <section className="card col-12">
                 <div className="card-head">
-                  <div className="ch-icon" style={{ background: "rgba(231,177,58,0.15)" }}><Icon name="target" size={20} /></div>
+                  <div className="ch-icon ch-icon-gold"><Icon name="target" size={20} /></div>
                   <div><h2>Gestionables vs No gestionables</h2><div className="ch-sub">Qué parte del NPT era evitable con mejor planificación o control</div></div>
                 </div>
 
                 {nptClasificado.length === 0 ? (
-                  <div style={{ padding: "30px 24px", textAlign: "center", color: "var(--ink-3)", fontSize: 13 }}>Sin registros de NPT{hasFilters ? " en el filtro" : ""}.</div>
+                  <div className="state-empty">Sin registros de NPT{hasFilters ? " en el filtro" : ""}.</div>
                 ) : (
                   <div className="npt-clasif-grid">
                     <div className="chart-box gauge-wrap" style={{ height: 190 }}>
@@ -700,7 +793,7 @@ export function ControlBoard() {
                         </PieChart>
                       </ResponsiveContainer>
                       <div className="gauge-center">
-                        <div className="gv" style={{ fontSize: 32, color: "var(--gold-2)" }}>{pctGestionable}%</div>
+                        <div className="gv" style={{ fontSize: 32, color: "var(--gold-2)" }}><AnimatedNumber value={pctGestionable} />%</div>
                         <div className="gl">Gestionable</div>
                       </div>
                     </div>

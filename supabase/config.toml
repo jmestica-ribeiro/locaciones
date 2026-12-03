@@ -418,3 +418,7 @@ enabled = true
 # La invoca el trigger trg_notificar_parte con el header x-webhook-secret, no con un JWT.
 [functions.send-notification-email]
 verify_jwt = false
+
+[functions.admin-users]
+# La función valida el JWT y el rol admin por su cuenta.
+verify_jwt = false

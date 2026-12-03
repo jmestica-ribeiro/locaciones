@@ -343,6 +343,51 @@ export async function marcarTodasNotificacionesLeidas(userId) {
   if (error) throw error;
 }
 
+// ── Correo de partes (Edge Function send-notification-email) ───────────────
+async function notifFn(payload) {
+  const { data, error } = await supabase.functions.invoke("send-notification-email", { body: payload });
+  if (error) {
+    let msg = error.message;
+    try { const b = await error.context?.json?.(); if (b?.error) msg = b.error; } catch {}
+    throw new Error(msg);
+  }
+  if (data?.error) throw new Error(data.error);
+  return data;
+}
+
+// Se llama cuando el parte terminó de guardarse (etapas + fotos).
+export const enviarCorreoParte = (parteId) => notifFn({ action: "send_parte", parte_id: parteId });
+// Solo admins: HTML exacto del correo. Sin parteId devuelve un ejemplo.
+export const previewCorreoParte = (parteId) => notifFn({ action: "preview_parte", parte_id: parteId || null });
+export const listaPartesCorreo = () => notifFn({ action: "lista_partes" }).then((d) => d.partes || []);
+
+// ── Gestión de usuarios (admin) ────────────────────────────────────────────
+// Alta y cambio de contraseña pasan por la Edge Function admin-users (necesitan
+// la service role key). El rol se cambia directo: la base lo permite a admins.
+async function adminUsers(payload) {
+  const { data, error } = await supabase.functions.invoke("admin-users", { body: payload });
+  if (error) {
+    let msg = error.message;
+    try { const b = await error.context?.json?.(); if (b?.error) msg = b.error; } catch {}
+    throw new Error(msg);
+  }
+  if (data?.error) throw new Error(data.error);
+  return data;
+}
+
+export async function crearUsuario({ email, password, nombre, rol }) {
+  const { user } = await adminUsers({ action: "create", email, password, nombre, rol });
+  return user;
+}
+
+export async function cambiarPasswordUsuario(userId, password) {
+  await adminUsers({ action: "set_password", user_id: userId, password });
+}
+
+export async function cambiarRolUsuario(userId, rol) {
+  return updateProfile(userId, { rol });
+}
+
 // ── Configuración de destinatarios de notificaciones (admin) ───────────────
 export async function getUsuariosNotificables() {
   const { data, error } = await supabase.rpc("get_usuarios_notificables");

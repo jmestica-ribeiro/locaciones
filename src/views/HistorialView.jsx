@@ -5,6 +5,7 @@ import { useAuth } from '../context/AuthContext.jsx';
 import { getAvanceByProyecto, updateEstadoRevision, getFotosByParte, deleteFoto, deleteAvance, deleteRecursosByAvance } from '../supabase.js';
 import { cacheGet, cacheSet } from '../db.js';
 import { Icon, clsx, fmt } from '../components.jsx';
+import { Select } from '../ui/Select.jsx';
 import { EditParteDrawer } from '../drawers/EditParteDrawer.jsx';
 import { ExportParteModal } from '../drawers/ExportParteModal.jsx';
 import { ExportCertificadoModal } from '../drawers/ExportCertificadoModal.jsx';
@@ -335,24 +336,18 @@ export function HistorialView() {
             </div>
             <div className="hf-field">
               <label>Etapa</label>
-              <select className="select" value={filtroEtapa} onChange={(e) => setFiltroEtapa(e.target.value)}>
-                <option value="">Todas</option>
-                {etapasUnicas.map((e) => <option key={e} value={e}>{e}</option>)}
-              </select>
+              <Select size="sm" aria-label="Etapa" value={filtroEtapa} onChange={setFiltroEtapa}
+                options={[{ value: "", label: "Todas" }, ...etapasUnicas]} />
             </div>
             <div className="hf-field">
               <label>Fase</label>
-              <select className="select" value={filtroFase} onChange={(e) => setFiltroFase(e.target.value)}>
-                <option value="">Todas</option>
-                {fasesUnicas.map((f) => <option key={f} value={f}>{f}</option>)}
-              </select>
+              <Select size="sm" aria-label="Fase" value={filtroFase} onChange={setFiltroFase}
+                options={[{ value: "", label: "Todas" }, ...fasesUnicas]} />
             </div>
             <div className="hf-field">
               <label>Estado</label>
-              <select className="select" value={filtroEstado} onChange={(e) => setFiltroEstado(e.target.value)}>
-                <option value="">Todos</option>
-                {ESTADOS.map((e) => <option key={e} value={e}>{e}</option>)}
-              </select>
+              <Select size="sm" aria-label="Estado" value={filtroEstado} onChange={setFiltroEstado}
+                options={[{ value: "", label: "Todos" }, ...ESTADOS]} />
             </div>
             <div className="hf-field hf-field-check">
               <label>Solo con NPT</label>
@@ -370,7 +365,7 @@ export function HistorialView() {
       {/* ── Timeline ── */}
       {loading ? (
         <div style={{ textAlign: "center", padding: 60, opacity: 0.5 }}>
-          <Icon name="refresh" size={26} style={{ animation: "spin 0.7s linear infinite" }} />
+          <Icon className="spin" name="refresh" size={26} />
         </div>
       ) : byParte.length === 0 ? (
         <div className="hist-empty">
@@ -418,7 +413,7 @@ export function HistorialView() {
                   <div className="hist-day-meta">
                     <span className="hist-parte-id">
                       P-{String(num).padStart(3, "0")}
-                      {idCorto && <span style={{ opacity: 0.5, marginLeft: 4, fontSize: 9 }}>#{idCorto}</span>}
+                      {idCorto && <span style={{ opacity: 0.5, marginLeft: 4, fontSize: 11 }}>#{idCorto}</span>}
                     </span>
                     <span className="pill pill-dim">
                       <Icon name="report" size={12} /> {items.length} avance{items.length !== 1 ? "s" : ""}
@@ -444,7 +439,7 @@ export function HistorialView() {
                       </span>
                     )}
                   </div>
-                  <div className="hist-action-wrap" style={{ marginLeft: "auto" }}>
+                  <div className="hist-action-wrap ml-auto">
                     <button
                       className="hist-action-btn pdf"
                       onClick={(e) => { e.stopPropagation(); setExportingParte(parte); }}
@@ -528,14 +523,15 @@ export function HistorialView() {
                                   <small>{av.UM}</small>
                                 </span>
                               )}
-                              <select
-                                className={clsx("hist-estado-sel", estadoStyle)}
+                              <Select
+                                size="sm"
+                                className={clsx("sel-inline hist-estado-sel", estadoStyle)}
+                                aria-label="Estado de revisión"
                                 value={av.estado_revision || "SIN REVISAR"}
                                 disabled={updatingEstado === av.id}
-                                onChange={(e) => handleEstado(av.id, e.target.value)}
-                              >
-                                {ESTADOS.map((e) => <option key={e} value={e}>{e}</option>)}
-                              </select>
+                                onChange={(v) => handleEstado(av.id, v)}
+                                options={ESTADOS}
+                              />
                             </div>
                           </div>
 
@@ -601,13 +597,13 @@ export function HistorialView() {
         />
       )}
       {confirmDelParte && (
-        <div className="scrim" style={{ justifyContent: "center", alignItems: "center", zIndex: 50 }}
+        <div className="scrim scrim-center z-modal"
           onMouseDown={(e) => e.target === e.currentTarget && !deletingParte && setConfirmDelParte(null)}>
           <div className="rec-confirm">
             <p>¿Eliminar el parte <b>P-{String(confirmDelParte.num).padStart(3, "0")}</b> del {fmtFecha(confirmDelParte.fecha)}? Se van a borrar sus {confirmDelParte.items.length} avance{confirmDelParte.items.length !== 1 ? "s" : ""}, recursos y fotos asociadas. Esta acción no se puede deshacer.</p>
-            <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", marginTop: 18 }}>
+            <div className="form-actions">
               <button className="btn btn-cream btn-sm" disabled={deletingParte} onClick={() => setConfirmDelParte(null)}>Cancelar</button>
-              <button className="btn btn-sm" style={{ background: "var(--red)", color: "#fff" }} disabled={deletingParte} onClick={() => handleDeleteParte(confirmDelParte)}>
+              <button className="btn btn-sm btn-danger" disabled={deletingParte} onClick={() => handleDeleteParte(confirmDelParte)}>
                 {deletingParte ? "Eliminando…" : "Eliminar"}
               </button>
             </div>

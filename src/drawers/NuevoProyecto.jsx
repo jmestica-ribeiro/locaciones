@@ -1,13 +1,11 @@
 import React, { useState } from 'react';
 import { Icon } from '../components.jsx';
+import { Select } from '../ui/Select.jsx';
 
 const ESTADOS = ["En curso", "Pausado", "Finalizado"];
-const TIPOS = ["Vial", "Arquitectura", "Hidráulica", "Saneamiento", "Otro"];
-const CECOS = [
-  "OP-Cipo-Rotonda Av Peron y Av Illia",
-  "OP-CIPO-PLAN DE PAVIMENTO 163 CUADRAS",
-  "OP-DPA-PLUVIALES CIPOLLETTI I",
-];
+const TIPOS = ["Locaciones"];
+const CECOS = ["MS YPF VMLOC"];
+const CLIENTES = ["YPF"];
 
 const empty = () => ({
   ID_Proyecto: "",
@@ -53,7 +51,7 @@ export function NuevoProyecto({ onClose, onSave }) {
             <h2>Nuevo proyecto</h2>
             <p>Completá los datos para crear el proyecto</p>
           </div>
-          <button className="btn btn-cream btn-sm" style={{ marginLeft: "auto" }} onClick={onClose}>
+          <button className="btn btn-cream btn-sm ml-auto" onClick={onClose}>
             <Icon name="x" size={16} />
           </button>
         </div>
@@ -72,44 +70,38 @@ export function NuevoProyecto({ onClose, onSave }) {
 
           <div className="field">
             <label>Cliente <span className="req">*</span></label>
-            <input
-              className={`input${errors.Cliente ? " bad" : ""}`}
-              placeholder="Ej: Vialidad RN, Municipalidad"
+            <Select
+              allowEmpty
+              aria-label="Cliente"
+              options={CLIENTES}
               value={form.Cliente}
-              onChange={(e) => { set("Cliente", e.target.value); setErrors((er) => ({ ...er, Cliente: undefined })); }}
+              bad={!!errors.Cliente}
+              onChange={(v) => { set("Cliente", v); setErrors((er) => ({ ...er, Cliente: undefined })); }}
             />
             {errors.Cliente && <div className="err">{errors.Cliente}</div>}
           </div>
 
-          <div className="field-row" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
-            <div className="field" style={{ marginBottom: 0 }}>
+          <div className="field-row grid-2">
+            <div className="field mb-0">
               <label>Ubicación</label>
               <input className="input" placeholder="Ej: Gral. Acha" value={form.Ubicación} onChange={(e) => set("Ubicación", e.target.value)} />
             </div>
-            <div className="field" style={{ marginBottom: 0 }}>
+            <div className="field mb-0">
               <label>CECO</label>
-              <select className="select" value={form.CECO} onChange={(e) => set("CECO", e.target.value)}>
-                <option value="">— Seleccionar —</option>
-                {CECOS.map((c) => <option key={c}>{c}</option>)}
-              </select>
+              <Select allowEmpty aria-label="CECO" options={CECOS} value={form.CECO} onChange={(v) => set("CECO", v)} />
             </div>
           </div>
 
           <div style={{ height: 20 }} />
 
-          <div className="field-row" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
-            <div className="field" style={{ marginBottom: 0 }}>
+          <div className="field-row grid-2">
+            <div className="field mb-0">
               <label>Estado</label>
-              <select className="select" value={form.Estado} onChange={(e) => set("Estado", e.target.value)}>
-                {ESTADOS.map((s) => <option key={s}>{s}</option>)}
-              </select>
+              <Select aria-label="Estado" options={ESTADOS} value={form.Estado} onChange={(v) => set("Estado", v)} />
             </div>
-            <div className="field" style={{ marginBottom: 0 }}>
+            <div className="field mb-0">
               <label>Tipo de proyecto</label>
-              <select className="select" value={form.Tipo_Proyecto} onChange={(e) => set("Tipo_Proyecto", e.target.value)}>
-                <option value="">— Seleccionar —</option>
-                {TIPOS.map((t) => <option key={t}>{t}</option>)}
-              </select>
+              <Select allowEmpty aria-label="Tipo de proyecto" options={TIPOS} value={form.Tipo_Proyecto} onChange={(v) => set("Tipo_Proyecto", v)} />
             </div>
           </div>
 
@@ -131,7 +123,7 @@ export function NuevoProyecto({ onClose, onSave }) {
           <button className="btn btn-cream" onClick={onClose}>Cancelar</button>
           <button className="btn btn-gold" onClick={handleSave} disabled={saving}>
             {saving
-              ? <><Icon name="refresh" size={15} style={{ animation: "spin 0.7s linear infinite" }} /> Guardando…</>
+              ? <><Icon className="spin" name="refresh" size={15} /> Guardando…</>
               : <><Icon name="plus" size={15} /> Crear proyecto</>}
           </button>
         </div>

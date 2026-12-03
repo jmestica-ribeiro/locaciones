@@ -1,6 +1,10 @@
 import React, { useState } from 'react';
-import { Routes, Route, Navigate, useMatch, useNavigate } from 'react-router-dom';
-import { Sidebar, Topbar, Toast, SyncPrompt } from './components.jsx';
+import { Routes, Route, Navigate, useMatch, useNavigate, useLocation } from 'react-router-dom';
+import { Sidebar, Topbar, SyncPrompt } from './components.jsx';
+import { ToastProvider } from './ui/Toast.jsx';
+import { useToast } from './ui/toastContext.js';
+import { TabBar } from './ui/TabBar.jsx';
+import { useMediaQuery } from './ui/useMediaQuery.js';
 import { GESTION_INDUSTRIAL } from './gestionIndustrial.js';
 import { useTweaks, TweaksPanel, TweakSection, TweakRadio, TweakColor } from './tweaks-panel.jsx';
 import { ProjectsProvider, useProjects } from './context/ProjectsContext.jsx';
@@ -17,6 +21,7 @@ import { ConfigProyecto } from './views/ConfigProyecto.jsx';
 import { HistorialView } from './views/HistorialView.jsx';
 import { NovedadesView } from './views/NovedadesView.jsx';
 import { AdminConfigView } from './views/AdminConfigView.jsx';
+import { CorreosPreviewView } from './views/CorreosPreviewView.jsx';
 import { NotFoundView } from './views/NotFoundView.jsx';
 import { GestionIndustrialView } from './views/GestionIndustrialView.jsx';
 
@@ -31,8 +36,8 @@ const save = (k, v) => { try { localStorage.setItem("rib_" + k, JSON.stringify(v
 function RequireAuth({ children }) {
   const { session, loading } = useAuth();
   if (loading) return (
-    <div style={{ display: "flex", alignItems: "center", justifyContent: "center", height: "100vh", background: "var(--bg)" }}>
-      <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="var(--gold)" strokeWidth="2" style={{ animation: "spin 0.7s linear infinite" }}>
+    <div style={{ display: "flex", alignItems: "center", justifyContent: "center", height: "100dvh", background: "var(--bg)" }}>
+      <svg className="spin" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="var(--gold)" strokeWidth="2">
         <path d="M3 12a9 9 0 0 1 15-6.7L21 8" /><path d="M21 4v4h-4" />
         <path d="M21 12a9 9 0 0 1-15 6.7L3 16" /><path d="M3 20v-4h4" />
       </svg>
@@ -45,11 +50,32 @@ function RequireAuth({ children }) {
 /* ── App principal autenticada ────────────────────────────────── */
 function Layout() {
   const [t, setTweak] = useTweaks(TWEAK_DEFAULTS);
-  const [compact, setCompact] = useState(() => load("compact", window.innerWidth < 1024));
+  // Barra lateral: compacta sola en pantallas angostas (tablet en horizontal) y
+  // se reacomoda al girar. La preferencia guardada solo rige en pantallas anchas.
+  const narrow = useMediaQuery("(max-width: 1179px)");
+  const [compactWide, setCompactWide] = useState(() => load("compact", false));
+  const [expandedNarrow, setExpandedNarrow] = useState(false);
+  const compact = narrow ? !expandedNarrow : compactWide;
+  const setCompact = (next) => {
+    const v = typeof next === "function" ? next(compact) : next;
+    if (narrow) setExpandedNarrow(!v); else setCompactWide(v);
+  };
   const { projects, outbox, toast, setToast, syncOutbox, isOnline, lastSync, syncPrompt, setSyncPrompt } = useProjects();
   const { session, profile, isAdmin } = useAuth();
   const notif = useNotifications(session?.user?.id);
   const navigate = useNavigate();
+  const toastApi = useToast();
+
+  // Puente: los mensajes del contexto (texto plano) se muestran con el sistema de toasts.
+  React.useEffect(() => {
+    if (!toast) return;
+    const msg = String(toast);
+    if (/^(error|no se pudo)/i.test(msg)) toastApi.error(msg);
+    else if (/^sin conexión/i.test(msg)) toastApi.warning(msg);
+    else if (/…$/.test(msg)) toastApi.info(msg);
+    else toastApi.success(msg);
+    setToast(null);
+  }, [toast, setToast, toastApi]);
 
   React.useEffect(() => {
     const r = document.documentElement.style;
@@ -58,12 +84,14 @@ function Layout() {
     r.setProperty("--gold-deep", t.accent[2]);
   }, [t.accent]);
 
-  React.useEffect(() => { save("compact", compact); }, [compact]);
+  React.useEffect(() => { save("compact", compactWide); }, [compactWide]);
 
+  const location = useLocation();
   const mProyectos = useMatch("/proyectos");
   const mNovedades = useMatch("/novedades");
   const mRecursos  = useMatch("/recursos");
   const mAdminConfig = useMatch("/configuracion");
+  const mCorreos     = useMatch("/configuracion/correos");
   const mProject   = useMatch("/proyectos/:pid");
   const mTablero   = useMatch("/proyectos/:pid/tablero");
   const mConfig    = useMatch("/proyectos/:pid/config");
@@ -89,6 +117,7 @@ function Layout() {
   else if (mNovedades) { title = "Novedades"; crumbs = [{ label: "Proyectos", to: "/proyectos" }, { label: "Novedades" }]; }
   else if (mRecursos) { title = "Recursos"; crumbs = [{ label: "Proyectos", to: "/proyectos" }, { label: "Recursos" }]; }
   else if (giGrupo && giSeccion) { title = giSeccion.label; crumbs = [{ label: "Gestión industrial" }, { label: giGrupo.label }, { label: giSeccion.label }]; }
+  else if (mCorreos) { title = "Correos de partes"; crumbs = [{ label: "Configuración", to: "/configuracion" }, { label: "Correos de partes" }]; }
   else if (mAdminConfig) { title = "Configuración"; crumbs = [{ label: "Proyectos", to: "/proyectos" }, { label: "Configuración" }]; }
   else if (mProject && project) { title = project.code; crumbs = [{ label: "Proyectos", to: "/proyectos" }, { label: project.code }]; meta = projMeta; }
   else if (mTablero && project) { title = "Tablero de control"; crumbs = [{ label: "Proyectos", to: "/proyectos" }, { label: project.code, to: `/proyectos/${pid}` }, { label: "Tablero" }]; meta = projMeta; }
@@ -107,12 +136,16 @@ function Layout() {
           onSignOut={async () => { await import('./supabase.js').then(m => m.signOut()); }}
         />
         <div className="view-scroll">
+          <div key={location.pathname} className="route-view">
           <Routes>
             <Route index element={<Navigate to="/proyectos" replace />} />
             <Route path="/proyectos" element={<ProjectsHome />} />
             <Route path="/novedades" element={<NovedadesView />} />
             <Route path="/configuracion" element={
               isAdmin ? <AdminConfigView /> : <Navigate to="/proyectos" replace />
+            } />
+            <Route path="/configuracion/correos" element={
+              isAdmin ? <CorreosPreviewView /> : <Navigate to="/proyectos" replace />
             } />
             <Route path="/proyectos/:pid" element={<ProjectDetail />} />
             <Route path="/proyectos/:pid/tablero" element={<ControlBoard />} />
@@ -125,10 +158,11 @@ function Layout() {
             <Route path="/gestion-industrial/:grupo/:seccion" element={<GestionIndustrialView />} />
             <Route path="*" element={<NotFoundView />} />
           </Routes>
+          </div>
         </div>
       </div>
 
-      {toast && <Toast msg={toast} onDone={() => setToast(null)} />}
+      <TabBar isAdmin={isAdmin} outbox={outbox} isOnline={isOnline} lastSync={lastSync} />
 
       {syncPrompt && (
         <SyncPrompt
@@ -153,6 +187,7 @@ function Layout() {
 
 export default function App() {
   return (
+    <ToastProvider>
     <AuthProvider>
       <ProjectsProvider>
         <Routes>
@@ -165,6 +200,7 @@ export default function App() {
         </Routes>
       </ProjectsProvider>
     </AuthProvider>
+    </ToastProvider>
   );
 }
 

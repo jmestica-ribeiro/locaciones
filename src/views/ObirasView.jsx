@@ -1,5 +1,6 @@
 import React from 'react';
 import { Icon, clsx } from '../components.jsx';
+import { Select } from '../ui/Select.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useProjects } from '../context/ProjectsContext.jsx';
 import { getObiras, getUbicacionesObiras, getResponsablesSugeridos } from '../supabase.js';
@@ -165,7 +166,7 @@ export function ObirasView() {
 
   return (
     <div className="fade-in">
-      <div className="home-head" style={{ marginBottom: 14 }}>
+      <div className="home-head mb-4">
         <div>
           <h2 className="home-h2">Tablero de obiras</h2>
           <p className="home-sub">
@@ -214,17 +215,13 @@ export function ObirasView() {
           <div className="obi-filters">
             <div>
               <label htmlFor="obi-f-sector">Sector</label>
-              <select id="obi-f-sector" className="select" value={filtros.sector} onChange={(e) => setFiltro("sector", e.target.value)}>
-                <option value="">Todos</option>
-                {SECTORES.map((s) => <option key={s}>{s}</option>)}
-              </select>
+              <Select size="sm" id="obi-f-sector" value={filtros.sector} onChange={(v) => setFiltro("sector", v)}
+                options={[{ value: "", label: "Todos" }, ...SECTORES]} />
             </div>
             <div>
               <label htmlFor="obi-f-estado">Estado general</label>
-              <select id="obi-f-estado" className="select" value={filtros.estado} onChange={(e) => setFiltro("estado", e.target.value)}>
-                <option value="">Todos</option>
-                {ESTADOS.map((s) => <option key={s}>{s}</option>)}
-              </select>
+              <Select size="sm" id="obi-f-estado" value={filtros.estado} onChange={(v) => setFiltro("estado", v)}
+                options={[{ value: "", label: "Todos" }, ...ESTADOS]} />
             </div>
             <div>
               <label htmlFor="obi-f-ubic">Ubicación</label>
@@ -232,10 +229,8 @@ export function ObirasView() {
             </div>
             <div>
               <label htmlFor="obi-f-resp">Responsable</label>
-              <select id="obi-f-resp" className="select" value={filtros.responsable} onChange={(e) => setFiltro("responsable", e.target.value)}>
-                <option value="">Todos</option>
-                {responsablesUsados.map((r) => <option key={r}>{r}</option>)}
-              </select>
+              <Select size="sm" id="obi-f-resp" value={filtros.responsable} onChange={(v) => setFiltro("responsable", v)}
+                options={[{ value: "", label: "Todos" }, ...responsablesUsados]} />
             </div>
             <div>
               <label htmlFor="obi-f-desde">Ocurrencia desde</label>
@@ -262,7 +257,7 @@ export function ObirasView() {
         )}
 
         {loading && obiras.length === 0 ? (
-          <div className="rec-empty"><Icon name="refresh" size={22} style={{ animation: "spin 0.7s linear infinite" }} /></div>
+          <div className="rec-empty"><Icon className="spin" name="refresh" size={22} /></div>
         ) : error ? (
           <div className="rec-empty">
             <div style={{ color: "var(--red)", marginBottom: 12 }}>{error}</div>
@@ -270,7 +265,7 @@ export function ObirasView() {
           </div>
         ) : obiras.length === 0 ? (
           <div className="rec-empty">
-            <div style={{ marginBottom: 14 }}>Todavía no hay obiras cargadas.</div>
+            <div className="mb-4">Todavía no hay obiras cargadas.</div>
             <button className="btn btn-gold btn-sm" onClick={() => setAbierta({ nueva: true })}><Icon name="plus" size={14} /> Cargar la primera</button>
           </div>
         ) : filtradas.length === 0 ? (

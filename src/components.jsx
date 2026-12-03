@@ -1,12 +1,13 @@
 import React from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { GESTION_INDUSTRIAL, giPath, giGroupOf } from './gestionIndustrial.js';
+import { NotificationCenter } from './ui/NotificationCenter.jsx';
 
 /* ============================================================
    Iconos (SVG inline, stroke) + primitivos compartidos
    ============================================================ */
-export const Icon = ({ name, size = 22, style }) => {
-  const p = { width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.7, strokeLinecap: "round", strokeLinejoin: "round", style };
+export const Icon = ({ name, size = 22, style, className }) => {
+  const p = { width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.7, strokeLinecap: "round", strokeLinejoin: "round", style, className, "aria-hidden": true, focusable: false };
   const paths = {
     home: <><path d="M3 10.5 12 3l9 7.5" /><path d="M5 9.5V21h14V9.5" /><path d="M9.5 21v-6h5v6" /></>,
     projects: <><rect x="3" y="4" width="7" height="7" rx="1.5" /><rect x="14" y="4" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /></>,
@@ -51,6 +52,7 @@ export const Icon = ({ name, size = 22, style }) => {
     camera: <><path d="M4 8h3l1.5-2h7L17 8h3a1.5 1.5 0 0 1 1.5 1.5v9A1.5 1.5 0 0 1 20 20H4a1.5 1.5 0 0 1-1.5-1.5v-9A1.5 1.5 0 0 1 4 8Z" /><circle cx="12" cy="14" r="3.5" /></>,
     users: <><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20a6.5 6.5 0 0 1 13 0" /><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18 14a6.5 6.5 0 0 1 3.5 6" /></>,
     book: <><path d="M12 6.5C10.3 5 7.8 4.5 4 4.5V18c3.8 0 6.3.5 8 2 1.7-1.5 4.2-2 8-2V4.5c-3.8 0-6.3.5-8 2Z" /><path d="M12 6.5V20" /></>,
+    money: <><rect x="2.5" y="6" width="19" height="12" rx="2" /><circle cx="12" cy="12" r="2.6" /><path d="M6 12h.01M18 12h.01" /></>,
     fishbone: <><path d="M3 12h15" /><path d="m18 8.5 3.5 3.5-3.5 3.5" /><path d="M6 6l3 6M11 6l3 6M6 18l3-6M11 18l3-6" /></>,
   };
   return <svg {...p}>{paths[name] || null}</svg>;
@@ -151,6 +153,9 @@ export function Sidebar({ compact, outbox, isOnline, lastSync, onToggle, isAdmin
             <button className={clsx("nav-item", active("/configuracion") && "active")} onClick={() => navigate("/configuracion")}>
               <Icon name="settings" size={21} /><span className="label">Configuración</span>
             </button>
+            <button className={clsx("nav-item", active("/configuracion/correos") && "active")} onClick={() => navigate("/configuracion/correos")}>
+              <Icon name="inbox" size={21} /><span className="label">Correos de partes</span>
+            </button>
           </nav>
         </>
       )}
@@ -179,50 +184,6 @@ export function timeAgo(iso) {
   if (diff < 3600) return `hace ${Math.floor(diff / 60)} min`;
   if (diff < 86400) return `hace ${Math.floor(diff / 3600)} h`;
   return `hace ${Math.floor(diff / 86400)} d`;
-}
-
-export function NotificationBell({ notifications = [], unreadCount = 0, onMarkRead, onMarkAllRead }) {
-  const [open, setOpen] = React.useState(false);
-  return (
-    <div style={{ position: "relative" }}>
-      <button className="icon-btn" title="Notificaciones" onClick={() => setOpen((v) => !v)}>
-        <Icon name="inbox" size={19} />
-        {unreadCount > 0 && <span className="ping" />}
-      </button>
-      {open && (
-        <>
-          <div style={{ position: "fixed", inset: 0, zIndex: 39 }} onClick={() => setOpen(false)} />
-          <div className="notif-menu">
-            <div className="notif-menu-head">
-              <div className="user-menu-name">Notificaciones</div>
-              {unreadCount > 0 && (
-                <button className="notif-mark-all" onClick={onMarkAllRead}>Marcar todas como leídas</button>
-              )}
-            </div>
-            <div className="notif-list">
-              {notifications.length === 0 && (
-                <div className="notif-empty">Sin notificaciones</div>
-              )}
-              {notifications.map((n) => (
-                <button
-                  key={n.id}
-                  className={clsx("notif-item", !n.leida && "notif-item-unread")}
-                  onClick={() => !n.leida && onMarkRead?.(n.id)}
-                >
-                  <span className={clsx("notif-dot", n.tipo === "npt" && "notif-dot-npt")} />
-                  <div className="notif-body">
-                    <span className="notif-title">{n.titulo}</span>
-                    <span className="notif-msg">{n.mensaje}</span>
-                    <span className="notif-time">{timeAgo(n.created_at)}</span>
-                  </div>
-                </button>
-              ))}
-            </div>
-          </div>
-        </>
-      )}
-    </div>
-  );
 }
 
 /* ---------------------------------------------------------- Topbar */
@@ -269,7 +230,7 @@ export function Topbar({ crumbs, title, outbox, meta, onOutbox, isOnline, profil
 
   return (
     <header className="topbar">
-      <div style={{ minWidth: 0 }}>
+      <div className="min-w-0">
         {crumbs && crumbs.length > 0 && (
           <div className="crumbs">
             {backCrumb && (
@@ -302,7 +263,7 @@ export function Topbar({ crumbs, title, outbox, meta, onOutbox, isOnline, profil
         </div>
       </div>
       <div className="topbar-spacer" />
-      <div className="search" ref={searchRef} style={{ position: "relative" }}>
+      <div className="search relative" ref={searchRef}>
         <Icon name="search" size={17} />
         <input
           placeholder="Buscar proyecto, etapa…"
@@ -354,16 +315,14 @@ export function Topbar({ crumbs, title, outbox, meta, onOutbox, isOnline, profil
       </button>
 
       {notif && (
-        <NotificationBell
-          notifications={notif.items}
-          unreadCount={notif.unreadCount}
-          onMarkRead={notif.markRead}
-          onMarkAllRead={notif.markAllRead}
+        <NotificationCenter
+          source={notif}
+          onOpenItem={(n) => n.ID_Proyecto && navigate(`/proyectos/${encodeURIComponent(n.ID_Proyecto)}/historial`)}
         />
       )}
 
       {/* Avatar + menú de usuario */}
-      <div style={{ position: "relative" }}>
+      <div className="relative">
         <button
           className="avatar"
           title={profile?.nombre || "Usuario"}
@@ -379,7 +338,7 @@ export function Topbar({ crumbs, title, outbox, meta, onOutbox, isOnline, profil
             <div className="user-menu">
               <div className="user-menu-head">
                 <div className="user-menu-name">{profile?.nombre || "Usuario"}</div>
-                <span className={clsx("pill", profile?.rol === "admin" ? "pill-gold" : "pill-dim")} style={{ fontSize: 10.5 }}>
+                <span className={clsx("pill", profile?.rol === "admin" ? "pill-gold" : "pill-dim")} style={{ fontSize: 11 }}>
                   {profile?.rol || "operador"}
                 </span>
               </div>
@@ -437,19 +396,6 @@ export function Bar({ pct, color }) {
   return (
     <div className="bar-track">
       <div className="bar-fill" style={{ width: Math.min(100, pct) + "%", background: color ? `linear-gradient(90deg, ${color}, ${color})` : undefined }} />
-    </div>
-  );
-}
-
-export function Toast({ msg, onDone }) {
-  React.useEffect(() => {
-    const t = setTimeout(onDone, 2800);
-    return () => clearTimeout(t);
-  }, []);
-  return (
-    <div className="toast">
-      <span className="ti"><Icon name="checkCircle" size={20} /></span>
-      {msg}
     </div>
   );
 }

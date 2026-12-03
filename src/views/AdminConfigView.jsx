@@ -5,6 +5,7 @@ import {
   addNotificacionConfig, removeNotificacionConfig,
   getUbicacionesObiras, addUbicacionObira, deleteUbicacionObira,
 } from '../supabase.js';
+import { UsuariosCard } from './UsuariosCard.jsx';
 
 /* Ubicaciones que se sugieren al cargar una obira (Gestión industrial › TPS › Obiras). */
 function UbicacionesObirasCard() {
@@ -138,12 +139,14 @@ export function AdminConfigView() {
 
   return (
     <div className="fade-in">
-      <div className="home-head" style={{ marginBottom: 20 }}>
+      <div className="home-head mb-5">
         <div>
           <h2 className="home-h2">Configuración</h2>
-          <p className="home-sub">Notificaciones de la app y listados de Gestión industrial</p>
+          <p className="home-sub">Usuarios, notificaciones de la app y listados de Gestión industrial</p>
         </div>
       </div>
+
+      <UsuariosCard onChanged={load} />
 
       <section className="card">
         <div className="card-head">
@@ -161,18 +164,18 @@ export function AdminConfigView() {
         )}
 
         {loading ? (
-          <div style={{ padding: "40px 24px", textAlign: "center", opacity: 0.5 }}>
-            <Icon name="refresh" size={28} style={{ animation: "spin 0.7s linear infinite" }} />
+          <div className="state-loading">
+            <Icon className="spin" name="refresh" size={28} />
           </div>
         ) : (
-          <div style={{ overflowX: "auto" }}>
-            <table style={{ width: "100%", borderCollapse: "collapse" }}>
+          <div className="table-scroll">
+            <table className="tbl tbl-cards">
               <thead>
-                <tr style={{ borderBottom: "1.5px solid var(--line-cream)" }}>
-                  <th style={{ padding: "10px 16px", textAlign: "left", fontSize: 12, fontWeight: 600, color: "var(--on-cream-2)" }}>Usuario</th>
-                  <th style={{ padding: "10px 16px", textAlign: "left", fontSize: 12, fontWeight: 600, color: "var(--on-cream-2)" }}>Rol</th>
+                <tr>
+                  <th>Usuario</th>
+                  <th>Rol</th>
                   {TIPOS.map((t) => (
-                    <th key={t.id} style={{ padding: "10px 16px", textAlign: "center", fontSize: 12, fontWeight: 600, color: "var(--on-cream-2)" }} title={t.hint}>
+                    <th key={t.id} className="text-center" title={t.hint}>
                       {t.label}
                     </th>
                   ))}
@@ -181,31 +184,33 @@ export function AdminConfigView() {
               <tbody>
                 {usuarios.length === 0 && (
                   <tr>
-                    <td colSpan={2 + TIPOS.length} style={{ padding: "40px 24px", textAlign: "center", opacity: 0.45 }}>
+                    <td className="state-empty" colSpan={2 + TIPOS.length}>
                       No hay usuarios para mostrar.
                     </td>
                   </tr>
                 )}
                 {usuarios.map((u) => (
-                  <tr key={u.id} style={{ borderBottom: "1px solid var(--line-cream)" }}>
-                    <td style={{ padding: "12px 16px" }}>
-                      <div style={{ fontWeight: 600, fontSize: 14 }}>{u.nombre || "Sin nombre"}</div>
-                      <div style={{ fontSize: 12, color: "var(--on-cream-2)" }}>{u.email}</div>
+                  <tr key={u.id}>
+                    <td className="td-main">
+                      <div className="cell-title">{u.nombre || "Sin nombre"}</div>
+                      <div className="text-caption text-muted truncate">{u.email}</div>
                     </td>
-                    <td style={{ padding: "12px 16px" }}>
+                    <td data-label="Rol">
                       <span className={u.rol === "admin" ? "pill pill-gold" : "pill pill-dim"}>{u.rol}</span>
                     </td>
                     {TIPOS.map((t) => {
                       const key = `${t.id}:${u.id}`;
                       return (
-                        <td key={t.id} style={{ padding: "12px 16px", textAlign: "center" }}>
-                          <input
-                            type="checkbox"
-                            checked={isChecked(t.id, u.id)}
-                            disabled={pending === key}
-                            onChange={() => toggle(t.id, u.id)}
-                            style={{ width: 18, height: 18, cursor: pending === key ? "wait" : "pointer" }}
-                          />
+                        <td key={t.id} className="text-center" data-label={t.label}>
+                          <label className="check-tap">
+                            <input
+                              type="checkbox"
+                              checked={isChecked(t.id, u.id)}
+                              disabled={pending === key}
+                              onChange={() => toggle(t.id, u.id)}
+                              aria-label={`${t.label} para ${u.nombre || u.email}`}
+                            />
+                          </label>
                         </td>
                       );
                     })}

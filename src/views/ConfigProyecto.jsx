@@ -1,123 +1,53 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { Icon, fmt } from '../components.jsx';
+import { Select } from '../ui/Select.jsx';
+import { useToast } from '../ui/toastContext.js';
 import { useProjects } from '../context/ProjectsContext.jsx';
 import { getEtapasByProyecto, upsertEtapas, deleteEtapa, getFases, insertFase, getInsumosByEtapa, upsertInsumo, deleteInsumo } from '../supabase.js';
 import { cacheGet, cacheSet } from '../db.js';
 import { UMS, descargarPlantillaEtapas, parseEtapasXlsx } from '../etapasXlsx.js';
 
-const emptyForm = () => ({ nombre_etapa: "", fase: "", UM: "", total: "", incidencia: "" });
+const emptyForm = () => ({ nombre_etapa: "", fase: "", UM: "", total: "", incidencia: "", costo_unitario: "" });
 
 // ── Selector de fase con creación inline ─────────────────────────────────────
 function FaseSelector({ value, onChange, fases, onFaseCreated }) {
-  const [open, setOpen] = useState(false);
-  const [search, setSearch] = useState("");
-  const [creating, setCreating] = useState(false);
-  const ref = useRef(null);
-
-  useEffect(() => {
-    const close = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
-    document.addEventListener("mousedown", close);
-    return () => document.removeEventListener("mousedown", close);
-  }, []);
-
-  const filtered = fases.filter((f) => f.nombre.toLowerCase().includes(search.toLowerCase()));
-  const exactMatch = fases.some((f) => f.nombre.toLowerCase() === search.trim().toLowerCase());
-
-  const select = (nombre) => { onChange(nombre); setOpen(false); setSearch(""); };
-
-  const createNew = async () => {
-    const nombre = search.trim().toUpperCase();
-    if (!nombre) return;
-    setCreating(true);
+  const toast = useToast();
+  // Con texto que no coincide con ninguna fase aparece "Crear …" (se guarda en mayúsculas)
+  const crear = async (texto) => {
     try {
-      const nueva = await insertFase(nombre);
+      const nueva = await insertFase(texto.toUpperCase());
       onFaseCreated(nueva);
-      select(nueva.nombre);
-    } finally {
-      setCreating(false);
+      return nueva.nombre;
+    } catch (err) {
+      toast.error("No se pudo crear la fase", { description: err.message });
+      return null;
     }
   };
-
   return (
-    <div ref={ref} style={{ position: "relative" }}>
-      <div
-        className="input"
-        style={{ display: "flex", alignItems: "center", justifyContent: "space-between", cursor: "pointer", userSelect: "none" }}
-        onClick={() => { setOpen((o) => !o); setSearch(""); }}
-      >
-        <span style={{ color: value ? "var(--on-cream)" : "var(--on-cream-2)" }}>
-          {value || "— Seleccionar —"}
-        </span>
-        <Icon name="chevR" size={14} style={{ transform: open ? "rotate(-90deg)" : "rotate(90deg)", transition: "transform 0.15s" }} />
-      </div>
-
-      {open && (
-        <div style={{
-          position: "absolute", top: "calc(100% + 4px)", left: 0, right: 0, zIndex: 70,
-          background: "var(--bg-2)", border: "1.5px solid var(--line-cream)",
-          borderRadius: "var(--r-sm)", boxShadow: "0 8px 24px rgba(0,0,0,0.14)", overflow: "hidden",
-        }}>
-          <div style={{ padding: "8px 10px", borderBottom: "1px solid var(--line-cream)" }}>
-            <input
-              className="input"
-              style={{ padding: "7px 10px", fontSize: 13 }}
-              placeholder="Buscar o escribir nueva fase…"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              autoFocus
-              onClick={(e) => e.stopPropagation()}
-            />
-          </div>
-          <div style={{ maxHeight: 200, overflowY: "auto" }}>
-            {value && (
-              <div
-                style={{ padding: "9px 14px", fontSize: 13, cursor: "pointer", color: "var(--on-cream-2)" }}
-                onMouseEnter={(e) => e.currentTarget.style.background = "rgba(0,0,0,0.04)"}
-                onMouseLeave={(e) => e.currentTarget.style.background = ""}
-                onClick={() => select("")}
-              >— Sin fase —</div>
-            )}
-            {filtered.map((f) => (
-              <div
-                key={f.id}
-                style={{ padding: "9px 14px", fontSize: 13, cursor: "pointer", fontWeight: f.nombre === value ? 600 : 400, background: f.nombre === value ? "rgba(231,177,58,0.1)" : "" }}
-                onMouseEnter={(e) => { if (f.nombre !== value) e.currentTarget.style.background = "rgba(0,0,0,0.04)"; }}
-                onMouseLeave={(e) => { if (f.nombre !== value) e.currentTarget.style.background = ""; }}
-                onClick={() => select(f.nombre)}
-              >
-                {f.nombre}
-              </div>
-            ))}
-            {search.trim() && !exactMatch && (
-              <div
-                style={{ padding: "9px 14px", fontSize: 13, cursor: creating ? "default" : "pointer", color: "var(--gold-deep)", borderTop: "1px solid var(--line-cream)", display: "flex", alignItems: "center", gap: 7 }}
-                onMouseEnter={(e) => { if (!creating) e.currentTarget.style.background = "rgba(231,177,58,0.08)"; }}
-                onMouseLeave={(e) => e.currentTarget.style.background = ""}
-                onClick={creating ? undefined : createNew}
-              >
-                {creating
-                  ? <><Icon name="refresh" size={13} style={{ animation: "spin 0.7s linear infinite" }} /> Creando…</>
-                  : <><Icon name="plus" size={13} /> Crear "{search.trim().toUpperCase()}"</>}
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-    </div>
+    <Select
+      aria-label="Fase"
+      value={value}
+      onChange={onChange}
+      allowEmpty
+      placeholder="— Sin fase —"
+      options={fases.map((f) => f.nombre)}
+      onCreate={crear}
+      createLabel={(q) => `Crear “${q.toUpperCase()}”`}
+    />
   );
 }
 
 // ── Confirmación genérica ─────────────────────────────────────────────────────
 function ConfirmModal({ title, message, confirmLabel = "Confirmar", danger, busy, onConfirm, onCancel }) {
   return (
-    <div className="pb-scrim" style={{ zIndex: 95 }} onClick={(e) => e.target === e.currentTarget && !busy && onCancel()}>
-      <div className="pb-modal" style={{ width: "min(380px, 92vw)" }}>
-        <div className="pb-body" style={{ padding: "24px 24px 0" }}>
-          {title && <h3 style={{ margin: "0 0 8px", fontSize: 15, color: "var(--on-cream)" }}>{title}</h3>}
-          <p style={{ margin: 0, fontSize: 14, color: "var(--on-cream-2)" }}>{message}</p>
+    <div className="pb-scrim z-4" onClick={(e) => e.target === e.currentTarget && !busy && onCancel()}>
+      <div className="pb-modal w-sm">
+        <div className="pb-body pb-body-dialog">
+          {title && <h3 className="dlg-title">{title}</h3>}
+          <p className="dlg-msg">{message}</p>
         </div>
-        <div className="pb-foot" style={{ justifyContent: "flex-end", gap: 10 }}>
+        <div className="pb-foot foot-end">
           <button className="btn btn-cream btn-sm" onClick={onCancel} disabled={busy}>Cancelar</button>
           <button
             className={`btn btn-sm${danger ? "" : " btn-gold"}`}
@@ -168,8 +98,8 @@ function EtapaModal({ initial, disponible, fases, onFaseCreated, onConfirm, onCl
   };
 
   return (
-    <div className="pb-scrim" style={{ zIndex: 60 }} onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="pb-modal" style={{ width: "min(480px, 95vw)", maxHeight: "90vh", overflowY: "auto" }}>
+    <div className="pb-scrim z-2" onClick={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="pb-modal w-md">
         <div className="pb-head">
           <div className="pb-title">
             <div className="ch-icon"><Icon name="layers" size={20} /></div>
@@ -178,12 +108,12 @@ function EtapaModal({ initial, disponible, fases, onFaseCreated, onConfirm, onCl
               <p>Completá los datos de la etapa</p>
             </div>
           </div>
-          <button className="btn btn-cream btn-sm" style={{ marginLeft: "auto" }} onClick={onClose}>
+          <button className="btn btn-cream btn-sm ml-auto" onClick={onClose}>
             <Icon name="x" size={16} />
           </button>
         </div>
 
-        <div className="pb-body" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+        <div className="pb-body stack-4">
           <div className="field">
             <label>Nombre de la etapa <span className="req">*</span></label>
             <input
@@ -207,15 +137,12 @@ function EtapaModal({ initial, disponible, fases, onFaseCreated, onConfirm, onCl
             <div className="hint">Agrupa las etapas por categoría · podés crear una nueva escribiendo</div>
           </div>
 
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
-            <div className="field" style={{ marginBottom: 0 }}>
+          <div className="grid-2">
+            <div className="field mb-0">
               <label>Unidad de medida</label>
-              <select className="select" value={form.UM} onChange={(e) => set("UM", e.target.value)}>
-                <option value="">— Seleccionar —</option>
-                {UMS.map((u) => <option key={u}>{u}</option>)}
-              </select>
+              <Select allowEmpty aria-label="Unidad de medida" value={form.UM} onChange={(v) => set("UM", v)} options={UMS} />
             </div>
-            <div className="field" style={{ marginBottom: 0 }}>
+            <div className="field mb-0">
               <label>Cantidad total</label>
               <input
                 className="input"
@@ -229,8 +156,26 @@ function EtapaModal({ initial, disponible, fases, onFaseCreated, onConfirm, onCl
           </div>
 
           <div className="field">
+            <label>Costo unitario <span className="lbl-aside">($ por {form.UM || "unidad"})</span></label>
+            <input
+              className="input"
+              type="number"
+              min="0"
+              step="0.01"
+              placeholder="0"
+              value={form.costo_unitario}
+              onChange={(e) => set("costo_unitario", e.target.value)}
+            />
+            {parseFloat(form.total) > 0 && parseFloat(form.costo_unitario) > 0 && (
+              <div className="hint">
+                Monto de la etapa: {(parseFloat(form.total) * parseFloat(form.costo_unitario)).toLocaleString("es-AR", { style: "currency", currency: "ARS", maximumFractionDigits: 0 })}
+              </div>
+            )}
+          </div>
+
+          <div className="field">
             <label>Incidencia %</label>
-            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <div className="row-c gap-8">
               <input
                 className={`input${errors.incidencia ? " bad" : ""}`}
                 type="number"
@@ -241,7 +186,7 @@ function EtapaModal({ initial, disponible, fases, onFaseCreated, onConfirm, onCl
                 value={form.incidencia}
                 onChange={(e) => { set("incidencia", e.target.value); setErrors((er) => ({ ...er, incidencia: undefined })); }}
               />
-              <span style={{ fontSize: 15, color: "var(--on-cream-2)" }}>%</span>
+              <span className="unit-suffix">%</span>
             </div>
             {errors.incidencia
               ? <div className="err">{errors.incidencia}</div>
@@ -258,7 +203,7 @@ function EtapaModal({ initial, disponible, fases, onFaseCreated, onConfirm, onCl
           {errors.general && <div className="err">{errors.general}</div>}
         </div>
 
-        <div className="pb-foot" style={{ justifyContent: "flex-end", gap: 10 }}>
+        <div className="pb-foot foot-end">
           <button className="btn btn-cream" onClick={onClose} disabled={saving}>Cancelar</button>
           <button className="btn btn-gold" onClick={askConfirm} disabled={saving}>
             <Icon name="check" size={15} /> {initial ? "Guardar cambios" : "Agregar etapa"}
@@ -294,8 +239,8 @@ function InsumoFormModal({ insumo, onClose, onSave, saving }) {
     : null;
 
   return (
-    <div className="pb-scrim" style={{ zIndex: 80 }} onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="pb-modal" style={{ width: "min(480px, 95vw)" }}>
+    <div className="pb-scrim z-3" onClick={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="pb-modal w-md">
         <div className="pb-head">
           <div className="pb-title">
             <div className="ch-icon"><Icon name="box" size={18} /></div>
@@ -304,45 +249,43 @@ function InsumoFormModal({ insumo, onClose, onSave, saving }) {
               <p>Material o recurso necesario para esta etapa</p>
             </div>
           </div>
-          <button className="btn btn-cream btn-sm" style={{ marginLeft: "auto" }} onClick={onClose}>
+          <button className="btn btn-cream btn-sm ml-auto" onClick={onClose}>
             <Icon name="x" size={16} />
           </button>
         </div>
 
-        <div className="pb-body" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+        <div className="pb-body stack-14">
           <div className="field">
             <label>Material / Insumo <span className="req">*</span></label>
             <input className="input" placeholder="ej: Hormigón H30, Asfalto, Caños Ø300…" value={form.nombre} onChange={f("nombre")} autoFocus />
           </div>
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-            <div className="field" style={{ marginBottom: 0 }}>
+          <div className="grid-2">
+            <div className="field mb-0">
               <label>Unidad</label>
-              <select className="select" value={form.unidad} onChange={f("unidad")}>
-                <option value="">Seleccionar…</option>
-                {UMS_INSUMO_CFG.map((u) => <option key={u}>{u}</option>)}
-              </select>
+              <Select allowEmpty placeholder="Seleccionar…" aria-label="Unidad" value={form.unidad}
+                onChange={(v) => setForm((p) => ({ ...p, unidad: v }))} options={UMS_INSUMO_CFG} />
             </div>
-            <div className="field" style={{ marginBottom: 0 }}>
+            <div className="field mb-0">
               <label>Cantidad planificada</label>
               <input className="input" type="number" min="0" placeholder="0" value={form.cantidad} onChange={f("cantidad")} />
             </div>
           </div>
           <div className="field">
-            <label>Costo unitario <span style={{ fontSize: 11, color: "var(--on-cream-2)", fontWeight: 400 }}>(opcional)</span></label>
+            <label>Costo unitario <span className="lbl-aside">(opcional)</span></label>
             <input className="input" type="number" min="0" placeholder="$ por unidad" value={form.costo_unitario} onChange={f("costo_unitario")} />
           </div>
           {total && (
-            <div style={{ background: "rgba(231,177,58,0.1)", border: "1px solid rgba(231,177,58,0.3)", borderRadius: 8, padding: "9px 14px", fontSize: 13 }}>
+            <div className="note-gold">
               Total estimado: <strong>{total}</strong>
             </div>
           )}
           <div className="field">
             <label>Observaciones</label>
-            <textarea className="input" rows={2} style={{ resize: "vertical" }} placeholder="Especificaciones, proveedor sugerido…" value={form.observaciones} onChange={f("observaciones")} />
+            <textarea className="input resize-v" rows={2} placeholder="Especificaciones, proveedor sugerido…" value={form.observaciones} onChange={f("observaciones")} />
           </div>
         </div>
 
-        <div className="pb-foot" style={{ justifyContent: "flex-end", gap: 10 }}>
+        <div className="pb-foot foot-end">
           <button className="btn btn-cream" onClick={onClose}>Cancelar</button>
           <button className="btn btn-gold" onClick={() => onSave(form)} disabled={saving || !form.nombre.trim()}>
             {saving ? "Guardando…" : "Guardar"}
@@ -402,73 +345,73 @@ function InsumosPanel({ row, onClose }) {
 
   return (
     <>
-      <div className="pb-scrim" style={{ zIndex: 70 }} onClick={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="pb-scrim z-2" onClick={(e) => e.target === e.currentTarget && onClose()}>
         <div className="ins-panel">
           {/* Header */}
           <div className="ins-panel-head">
-            <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-              <div style={{ fontSize: 11, fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.08em", color: "var(--on-cream-2)" }}>
+            <div className="stack-2">
+              <div className="eyebrow-cream">
                 Insumos planificados
               </div>
-              <div style={{ fontWeight: 700, fontSize: 16, color: "var(--on-cream)" }}>{row.nombre_etapa}</div>
-              {row.fase && <span className="pill pill-gold" style={{ fontSize: 11, alignSelf: "flex-start", marginTop: 2 }}>{row.fase}</span>}
+              <div className="title-cream">{row.nombre_etapa}</div>
+              {row.fase && <span className="pill pill-gold pill-sm self-start">{row.fase}</span>}
             </div>
-            <button className="icon-btn" style={{ color: "var(--on-cream-2)" }} onClick={onClose}><Icon name="x" size={18} /></button>
+            <button className="icon-btn text-muted" onClick={onClose}><Icon name="x" size={18} /></button>
           </div>
 
           {/* Body */}
           <div className="ins-panel-body">
             {noId ? (
-              <div style={{ padding: "40px 24px", textAlign: "center" }}>
-                <div style={{ fontSize: 32, marginBottom: 12 }}>💾</div>
-                <div style={{ fontWeight: 600, fontSize: 14, color: "var(--on-cream)", marginBottom: 6 }}>Guardá las etapas primero</div>
-                <div style={{ fontSize: 13, color: "var(--on-cream-2)" }}>Los insumos se asocian al ID de la etapa. Guardá los cambios y volvé a entrar.</div>
+              <div className="empty-block">
+                <div className="empty-emoji">💾</div>
+                <div className="empty-title">Guardá las etapas primero</div>
+                <div className="text-callout text-muted">Los insumos se asocian al ID de la etapa. Guardá los cambios y volvé a entrar.</div>
               </div>
             ) : loading ? (
-              <div style={{ padding: "40px 24px", textAlign: "center", opacity: 0.4 }}>
-                <Icon name="refresh" size={22} style={{ animation: "spin 0.7s linear infinite" }} />
+              <div className="empty-block text-muted">
+                <Icon className="spin" name="refresh" size={22} />
               </div>
             ) : insumos.length === 0 ? (
-              <div style={{ padding: "48px 24px", textAlign: "center", display: "flex", flexDirection: "column", alignItems: "center", gap: 8 }}>
-                <Icon name="box" size={28} style={{ opacity: 0.2 }} />
-                <div style={{ fontSize: 13, color: "var(--on-cream-2)" }}>No hay insumos cargados para esta etapa.</div>
-                <button className="btn btn-gold btn-sm" style={{ marginTop: 8 }} onClick={() => setFormModal(INSUMO_EMPTY_CFG)}>
+              <div className="empty-block empty-stack">
+                <Icon name="box" size={28} className="o-25" />
+                <div className="text-callout text-muted">No hay insumos cargados para esta etapa.</div>
+                <button className="btn btn-gold btn-sm mt-2" onClick={() => setFormModal(INSUMO_EMPTY_CFG)}>
                   <Icon name="plus" size={14} /> Agregar insumo
                 </button>
               </div>
             ) : (
-              <div style={{ display: "flex", flexDirection: "column" }}>
+              <div className="stack-0">
                 {insumos.map((ins) => {
                   const subtotal = ins.cantidad && ins.costo_unitario ? ins.cantidad * ins.costo_unitario : null;
                   return (
                     <div key={ins.id} className="ins-panel-row"
                       onMouseEnter={(e) => e.currentTarget.style.background = "rgba(42,38,32,0.04)"}
                       onMouseLeave={(e) => e.currentTarget.style.background = ""}>
-                      <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ fontWeight: 600, fontSize: 13.5, color: "var(--on-cream)" }}>{ins.nombre}</div>
-                        <div style={{ display: "flex", gap: 10, marginTop: 4, flexWrap: "wrap", alignItems: "center" }}>
+                      <div className="flex-1">
+                        <div className="ins-name">{ins.nombre}</div>
+                        <div className="ins-meta">
                           {ins.cantidad != null && (
-                            <span style={{ fontSize: 12, color: "var(--on-cream-2)" }}>
-                              <b style={{ color: "var(--on-cream)" }}>{fmt(ins.cantidad)}</b> {ins.unidad || ""}
+                            <span className="text-caption text-muted">
+                              <b className="ink-cream">{fmt(ins.cantidad)}</b> {ins.unidad || ""}
                             </span>
                           )}
                           {ins.costo_unitario != null && (
-                            <span style={{ fontSize: 12, color: "var(--on-cream-2)" }}>
+                            <span className="text-caption text-muted">
                               ${Number(ins.costo_unitario).toLocaleString("es-AR")} / {ins.unidad || "u"}
                             </span>
                           )}
                           {subtotal && (
-                            <span style={{ fontSize: 12, fontWeight: 600, color: "var(--gold-deep)" }}>
+                            <span className="ins-cost">
                               = ${subtotal.toLocaleString("es-AR", { maximumFractionDigits: 0 })}
                             </span>
                           )}
                         </div>
                         {ins.observaciones && (
-                          <div style={{ fontSize: 12, color: "var(--on-cream-2)", marginTop: 3, fontStyle: "italic" }}>{ins.observaciones}</div>
+                          <div className="ins-obs-line">{ins.observaciones}</div>
                         )}
                       </div>
-                      <div style={{ display: "flex", gap: 4, flexShrink: 0 }}>
-                        <button className="icon-btn" style={{ color: "var(--on-cream-2)" }} onClick={() => setFormModal(ins)} title="Editar">
+                      <div className="row-actions">
+                        <button className="icon-btn text-muted" onClick={() => setFormModal(ins)} title="Editar">
                           <Icon name="edit" size={14} />
                         </button>
                         <button className="icon-btn icon-btn-red" onClick={() => setConfirmDel(ins)} title="Eliminar">
@@ -480,9 +423,9 @@ function InsumosPanel({ row, onClose }) {
                 })}
 
                 {totalCosto > 0 && (
-                  <div style={{ padding: "12px 20px", borderTop: "1px solid var(--line-cream)", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                    <span style={{ fontSize: 12, color: "var(--on-cream-2)", fontWeight: 600 }}>Total estimado</span>
-                    <span style={{ fontWeight: 700, fontSize: 15, color: "var(--gold-deep)" }}>
+                  <div className="panel-foot">
+                    <span className="foot-lbl">Total estimado</span>
+                    <span className="foot-total">
                       ${totalCosto.toLocaleString("es-AR", { maximumFractionDigits: 0 })}
                     </span>
                   </div>
@@ -493,8 +436,8 @@ function InsumosPanel({ row, onClose }) {
 
           {/* Footer */}
           {!noId && (
-            <div style={{ padding: "14px 20px", borderTop: "1px solid var(--line-cream)", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <span style={{ fontSize: 12, color: "var(--on-cream-2)" }}>
+            <div className="panel-foot">
+              <span className="text-caption text-muted">
                 {insumos.length} insumo{insumos.length !== 1 ? "s" : ""}
               </span>
               <button className="btn btn-gold btn-sm" onClick={() => setFormModal(INSUMO_EMPTY_CFG)}>
@@ -515,14 +458,14 @@ function InsumosPanel({ row, onClose }) {
       )}
 
       {confirmDel && (
-        <div className="pb-scrim" style={{ zIndex: 90 }} onClick={(e) => e.target === e.currentTarget && setConfirmDel(null)}>
-          <div className="pb-modal" style={{ width: "min(360px, 92vw)" }}>
-            <div className="pb-body" style={{ padding: "24px 24px 0" }}>
-              <p style={{ margin: 0, fontSize: 14 }}>¿Eliminar el insumo <b>{confirmDel.nombre}</b>?</p>
+        <div className="pb-scrim z-4" onClick={(e) => e.target === e.currentTarget && setConfirmDel(null)}>
+          <div className="pb-modal w-sm">
+            <div className="pb-body pb-body-dialog">
+              <p className="dlg-msg">¿Eliminar el insumo <b>{confirmDel.nombre}</b>?</p>
             </div>
-            <div className="pb-foot" style={{ justifyContent: "flex-end", gap: 10 }}>
+            <div className="pb-foot foot-end">
               <button className="btn btn-cream btn-sm" onClick={() => setConfirmDel(null)}>Cancelar</button>
-              <button className="btn btn-sm" style={{ background: "var(--red)", color: "#fff" }} onClick={() => handleDelete(confirmDel.id)}>Eliminar</button>
+              <button className="btn btn-sm btn-danger" onClick={() => handleDelete(confirmDel.id)}>Eliminar</button>
             </div>
           </div>
         </div>
@@ -598,8 +541,8 @@ function ImportEtapasModal({ existentes, fases, onImport, onClose }) {
   const td = { padding: "8px 10px", fontSize: 13, borderTop: "1px solid var(--line-cream)", verticalAlign: "top" };
 
   return (
-    <div className="pb-scrim" style={{ zIndex: 60 }} onClick={(e) => e.target === e.currentTarget && !importing && onClose()}>
-      <div className="pb-modal" style={{ width: "min(860px, 95vw)", maxHeight: "90vh", display: "flex", flexDirection: "column" }}>
+    <div className="pb-scrim z-2" onClick={(e) => e.target === e.currentTarget && !importing && onClose()}>
+      <div className="pb-modal w-lg">
         <div className="pb-head">
           <div className="pb-title">
             <div className="ch-icon"><Icon name="upload" size={20} /></div>
@@ -608,40 +551,40 @@ function ImportEtapasModal({ existentes, fases, onImport, onClose }) {
               <p>Cargá un archivo .xlsx con las etapas del contrato</p>
             </div>
           </div>
-          <button className="btn btn-cream btn-sm" style={{ marginLeft: "auto" }} onClick={onClose} disabled={importing}>
+          <button className="btn btn-cream btn-sm ml-auto" onClick={onClose} disabled={importing}>
             <Icon name="x" size={16} />
           </button>
         </div>
 
-        <div className="pb-body" style={{ display: "flex", flexDirection: "column", gap: 14, overflowY: "auto" }}>
-          <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
+        <div className="pb-body stack-14">
+          <div className="row-wrap row-c gap-10">
             <button className="btn btn-cream btn-sm" onClick={descargar} disabled={descargando}>
               <Icon name="download" size={15} /> {descargando ? "Generando…" : "Descargar plantilla"}
             </button>
             <button className="btn btn-gold btn-sm" onClick={() => inputRef.current?.click()} disabled={parsing || importing}>
               <Icon name="paperclip" size={15} /> {archivo ? "Elegir otro archivo" : "Elegir archivo .xlsx"}
             </button>
-            {archivo && <span style={{ fontSize: 13, color: "var(--on-cream-2)" }}>{archivo}</span>}
-            <input ref={inputRef} type="file" accept=".xlsx,.xls" style={{ display: "none" }}
+            {archivo && <span className="text-callout text-muted">{archivo}</span>}
+            <input ref={inputRef} type="file" accept=".xlsx,.xls" className="hidden"
               onChange={(e) => handleFile(e.target.files?.[0])} />
           </div>
 
-          <div className="hint" style={{ fontSize: 12.5, color: "var(--on-cream-2)" }}>
+          <div className="hint text-caption">
             Si una etapa del archivo tiene el mismo nombre que una existente, se actualizan sus datos (las celdas vacías conservan el valor actual).
             Las fases que no existan se crean automáticamente.
           </div>
 
           {parsing && (
-            <div style={{ padding: "30px 0", textAlign: "center", opacity: 0.5 }}>
-              <Icon name="refresh" size={24} style={{ animation: "spin 0.7s linear infinite" }} />
+            <div className="empty-block text-muted">
+              <Icon className="spin" name="refresh" size={24} />
             </div>
           )}
 
-          {error && <div className="err" style={{ fontSize: 13, color: "var(--red)" }}><Icon name="alert" size={14} /> {error}</div>}
+          {error && <div className="err text-callout text-danger"><Icon name="alert" size={14} /> {error}</div>}
 
           {filas && (
             <>
-              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", fontSize: 13 }}>
+              <div className="row-wrap row-c text-callout">
                 <span className="pill pill-green">{nuevas} nueva{nuevas !== 1 ? "s" : ""}</span>
                 {actualiza > 0 && <span className="pill pill-gold">{actualiza} a actualizar</span>}
                 {conErrores > 0 && <span className="pill pill-red">{conErrores} con errores</span>}
@@ -649,12 +592,12 @@ function ImportEtapasModal({ existentes, fases, onImport, onClose }) {
                   Incidencia total resultante: {incidFinal.toFixed(1)}%
                 </span>
               </div>
-              {incidExcede && <div className="err" style={{ fontSize: 13, color: "var(--red)" }}>La incidencia total supera el 100%. Corregí el archivo antes de importar.</div>}
-              {!incidExcede && !incidOk && <div className="hint" style={{ fontSize: 12.5 }}>La incidencia no suma 100%: podés importar igual y ajustarla después.</div>}
-              {conErrores > 0 && <div className="err" style={{ fontSize: 13, color: "var(--red)" }}>Corregí las filas con errores en el archivo y volvé a cargarlo.</div>}
+              {incidExcede && <div className="err text-callout text-danger">La incidencia total supera el 100%. Corregí el archivo antes de importar.</div>}
+              {!incidExcede && !incidOk && <div className="hint text-caption">La incidencia no suma 100%: podés importar igual y ajustarla después.</div>}
+              {conErrores > 0 && <div className="err text-callout text-danger">Corregí las filas con errores en el archivo y volvé a cargarlo.</div>}
 
-              <div style={{ overflow: "auto", border: "1px solid var(--line-cream)", borderRadius: "var(--r-md)", maxHeight: "45vh" }}>
-                <table style={{ width: "100%", borderCollapse: "collapse" }}>
+              <div className="scroll-box">
+                <table className="tbl">
                   <thead>
                     <tr>{["Fila", "Nombre de etapa", "Fase", "UM", "Total", "Incid.", "Estado"].map((h) => <th key={h} style={th}>{h}</th>)}</tr>
                   </thead>
@@ -670,9 +613,9 @@ function ImportEtapasModal({ existentes, fases, onImport, onClose }) {
                         <td style={td}>
                           {f.errores.length
                             ? <span style={{ color: "var(--red)", fontSize: 12 }}>{f.errores.join(" · ")}</span>
-                            : <span style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+                            : <span className="row-wrap gap-4">
                                 <span className={`pill ${f.ID ? "pill-gold" : "pill-green"}`} style={{ fontSize: 11 }}>{f.ID ? "Actualiza" : "Nueva"}</span>
-                                {f.avisos.map((a) => <span key={a} className="pill pill-dim2" style={{ fontSize: 11 }}>{a}</span>)}
+                                {f.avisos.map((a) => <span key={a} className="pill pill-dim2 pill-sm">{a}</span>)}
                               </span>}
                         </td>
                       </tr>
@@ -684,11 +627,11 @@ function ImportEtapasModal({ existentes, fases, onImport, onClose }) {
           )}
         </div>
 
-        <div className="pb-foot" style={{ justifyContent: "flex-end", gap: 10 }}>
+        <div className="pb-foot foot-end">
           <button className="btn btn-cream" onClick={onClose} disabled={importing}>Cancelar</button>
           <button className="btn btn-gold" onClick={doImport} disabled={!puedeImportar}>
             {importing
-              ? <><Icon name="refresh" size={15} style={{ animation: "spin 0.7s linear infinite" }} /> Importando…</>
+              ? <><Icon className="spin" name="refresh" size={15} /> Importando…</>
               : <><Icon name="check" size={15} /> Importar {filas ? filas.length : ""} etapa{filas?.length === 1 ? "" : "s"}</>}
           </button>
         </div>
@@ -708,7 +651,7 @@ export function ConfigProyecto() {
   const [loading, setLoading] = useState(true);
   const [rowBusy, setRowBusy] = useState(null); // _key de la fila que se está eliminando
   const [confirmDelete, setConfirmDelete] = useState(null); // row pendiente de eliminar
-  const [toast, setToast] = useState(null);
+  const toast = useToast();
   const [modal, setModal] = useState(null);
   const [fases, setFases] = useState([]);
   const [insumosPanel, setInsumosPanel] = useState(null); // row | null
@@ -751,6 +694,7 @@ export function ConfigProyecto() {
     UM: form.UM || null,
     total: parseFloat(form.total) || null,
     incidencia: parseFloat(form.incidencia) || null,
+    costo_unitario: parseFloat(form.costo_unitario) || 0,
   });
 
   const syncAfterChange = async (nextRows) => {
@@ -765,7 +709,7 @@ export function ConfigProyecto() {
     setInsumosCounts((prev) => ({ ...prev, [saved.ID]: 0 }));
     await syncAfterChange(nextRows);
     setModal(null);
-    setToast("Etapa agregada");
+    toast.success("Etapa agregada");
   };
 
   const editEtapa = async (form) => {
@@ -775,7 +719,7 @@ export function ConfigProyecto() {
     setRows(nextRows);
     await syncAfterChange(nextRows);
     setModal(null);
-    setToast("Etapa actualizada");
+    toast.success("Etapa actualizada");
   };
 
   // Inserta las etapas nuevas y actualiza las existentes (match por nombre).
@@ -825,7 +769,7 @@ export function ConfigProyecto() {
     setInsumosCounts((prev) => ({ ...prev, ...Object.fromEntries(insertadas.map((e) => [e.ID, 0])) }));
     await syncAfterChange(nextRows);
     setImportOpen(false);
-    setToast(`${insertadas.length} etapa${insertadas.length !== 1 ? "s" : ""} importada${insertadas.length !== 1 ? "s" : ""}` +
+    toast.success(`${insertadas.length} etapa${insertadas.length !== 1 ? "s" : ""} importada${insertadas.length !== 1 ? "s" : ""}` +
       (actualizadas.length ? ` · ${actualizadas.length} actualizada${actualizadas.length !== 1 ? "s" : ""}` : ""));
   };
 
@@ -836,9 +780,9 @@ export function ConfigProyecto() {
       const nextRows = rows.filter((r) => r._key !== row._key);
       setRows(nextRows);
       await syncAfterChange(nextRows);
-      setToast("Etapa eliminada");
+      toast.success("Etapa eliminada");
     } catch (err) {
-      setToast("Error al eliminar: " + err.message);
+      toast.error("No se pudo eliminar la etapa", { description: err.message });
     } finally {
       setRowBusy(null);
     }
@@ -848,24 +792,19 @@ export function ConfigProyecto() {
   const incidOk = Math.abs(totalIncid - 100) < 0.01;
   const disponible = Math.max(0, 100 - totalIncid);
 
-  useEffect(() => {
-    if (!toast) return;
-    const t = setTimeout(() => setToast(null), 3000);
-    return () => clearTimeout(t);
-  }, [toast]);
 
   if (!project) return null;
 
   return (
     <div className="fade-in">
-      <div className="home-head" style={{ marginBottom: 20 }}>
+      <div className="home-head mb-5">
         <div>
           <h2 className="home-h2">Configuración · {project.code}</h2>
           <p className="home-sub">Definí las etapas del contrato, unidades y porcentajes de incidencia</p>
         </div>
-        <div style={{ display: "flex", gap: 9 }}>
+        <div className="row-c gap-8">
           <button className="btn btn-cream btn-sm" onClick={onBack}>
-            <Icon name="chevR" size={15} style={{ transform: "rotate(180deg)" }} /> Volver
+            <Icon name="chevR" size={15} className="flip-x" /> Volver
           </button>
         </div>
       </div>
@@ -880,10 +819,10 @@ export function ConfigProyecto() {
               <span style={{ fontWeight: 700, color: incidOk ? "var(--green)" : totalIncid > 100 ? "var(--red)" : "var(--gold)" }}>
                 {totalIncid.toFixed(1)}%
               </span>
-              {!incidOk && totalIncid > 0 && <span style={{ color: "var(--on-cream-2)", fontSize: 12 }}> (debe sumar 100%)</span>}
+              {!incidOk && totalIncid > 0 && <span className="text-caption text-muted"> (debe sumar 100%)</span>}
             </div>
           </div>
-          <div className="ch-right" style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+          <div className="ch-right row-wrap gap-6">
             <button className="btn btn-ghost btn-sm" onClick={() => descargarPlantillaEtapas(fases)} title="Descargar plantilla .xlsx">
               <Icon name="download" size={15} /> Plantilla
             </button>
@@ -897,73 +836,67 @@ export function ConfigProyecto() {
         </div>
 
         {loading ? (
-          <div style={{ padding: "40px 24px", textAlign: "center", opacity: 0.5 }}>
-            <Icon name="refresh" size={28} style={{ animation: "spin 0.7s linear infinite" }} />
+          <div className="state-loading">
+            <Icon className="spin" name="refresh" size={28} />
           </div>
         ) : (
-          <div style={{ overflowX: "auto" }}>
-            <table style={{ width: "100%", borderCollapse: "collapse" }}>
+          <div className="table-scroll">
+            <table className="tbl tbl-cards etapas-tbl">
               <thead>
-                <tr style={{ borderBottom: "1.5px solid var(--line-cream)" }}>
-                  {["#", "Nombre de etapa", "Fase / Tag", "UM", "Total", "Incidencia", ""].map((h, i) => (
-                    <th key={i} style={{ padding: "10px 16px", textAlign: "left", fontSize: 12, fontWeight: 600, color: "var(--on-cream-2)", whiteSpace: "nowrap" }}>{h}</th>
-                  ))}
+                <tr>
+                  <th>#</th>
+                  <th>Nombre de etapa</th>
+                  <th>Fase / Tag</th>
+                  <th>UM</th>
+                  <th className="num">Total</th>
+                  <th className="num">Costo unit.</th>
+                  <th className="num">Incidencia</th>
+                  <th><span className="sr-only">Acciones</span></th>
                 </tr>
               </thead>
               <tbody>
                 {rows.length === 0 && (
                   <tr>
-                    <td colSpan={7} style={{ padding: "40px 24px", textAlign: "center", opacity: 0.45 }}>
+                    <td className="state-empty" colSpan={8}>
                       No hay etapas todavía. Hacé clic en "Agregar etapa" o importalas desde un .xlsx con "Importar xlsx".
                     </td>
                   </tr>
                 )}
                 {rows.map((row, i) => (
-                  <tr key={row._key} style={{ borderBottom: "1px solid var(--line-cream)" }}
-                    onMouseEnter={(e) => e.currentTarget.style.background = "rgba(0,0,0,0.02)"}
-                    onMouseLeave={(e) => e.currentTarget.style.background = ""}
-                  >
-                    <td style={{ padding: "12px 16px", color: "var(--on-cream-2)", fontSize: 13, width: 36 }}>{i + 1}</td>
-                    <td style={{ padding: "12px 16px", fontSize: 14, fontWeight: 500 }}>{row.nombre_etapa}</td>
-                    <td style={{ padding: "12px 16px" }}>
-                      {row.fase ? <span className="pill pill-gold" style={{ fontSize: 12 }}>{row.fase}</span> : <span style={{ color: "var(--on-cream-2)", fontSize: 13 }}>—</span>}
+                  <tr key={row._key}>
+                    <td className="et-idx" data-label="#">{i + 1}</td>
+                    <td className="td-main et-name">{row.nombre_etapa}</td>
+                    <td data-label="Fase">
+                      {row.fase ? <span className="pill pill-gold et-fase">{row.fase}</span> : <span className="text-muted">—</span>}
                     </td>
-                    <td style={{ padding: "12px 16px", fontSize: 13, color: "var(--on-cream-2)" }}>{row.UM || "—"}</td>
-                    <td style={{ padding: "12px 16px", fontSize: 13 }}>{row.total ? Number(row.total).toLocaleString("es-AR") : "—"}</td>
-                    <td style={{ padding: "12px 16px", fontSize: 13, fontWeight: 600, color: "var(--gold-deep)" }}>
+                    <td className="text-muted" data-label="UM">{row.UM || "—"}</td>
+                    <td className="num" data-label="Total">{row.total ? Number(row.total).toLocaleString("es-AR") : "—"}</td>
+                    <td className="num" data-label="Costo unit.">${Number(row.costo_unitario || 0).toLocaleString("es-AR", { maximumFractionDigits: 2 })}</td>
+                    <td className="num et-incid" data-label="Incidencia">
                       {row.incidencia ? `${parseFloat(row.incidencia).toFixed(1)}%` : "—"}
                     </td>
-                    <td style={{ padding: "12px 16px", width: 110 }}>
-                      <div style={{ display: "flex", gap: 4, alignItems: "center" }}>
+                    <td className="td-actions">
+                      <div className="row-actions">
                         <button
-                          className="btn btn-ghost btn-sm"
-                          style={{ padding: "5px 8px", position: "relative" }}
+                          className="btn btn-ghost btn-sm icon-only relative"
                           onClick={() => setInsumosPanel(row)}
                           title="Insumos planificados"
+                          aria-label={`Insumos planificados de ${row.nombre_etapa}`}
                         >
-                          <Icon name="box" size={14} />
+                          <Icon name="box" size={16} />
                           {row.ID && insumosCounts[row.ID] > 0 && (
-                            <span style={{
-                              position: "absolute", top: 1, right: 1,
-                              background: "var(--gold)", color: "#fff",
-                              borderRadius: "50%", width: 14, height: 14,
-                              fontSize: 9, fontWeight: 700,
-                              display: "flex", alignItems: "center", justifyContent: "center",
-                              lineHeight: 1,
-                            }}>
-                              {insumosCounts[row.ID]}
-                            </span>
+                            <span className="count-dot">{insumosCounts[row.ID]}</span>
                           )}
                         </button>
-                        <button className="btn btn-ghost btn-sm" style={{ padding: "5px 8px" }}
-                          onClick={() => setModal({ mode: "edit", row })} title="Editar">
-                          <Icon name="settings" size={14} />
+                        <button className="btn btn-ghost btn-sm icon-only"
+                          onClick={() => setModal({ mode: "edit", row })} title="Editar" aria-label={`Editar ${row.nombre_etapa}`}>
+                          <Icon name="edit" size={16} />
                         </button>
-                        <button className="btn btn-ghost btn-sm" style={{ padding: "5px 8px", color: "var(--red)" }}
-                          onClick={() => setConfirmDelete(row)} disabled={rowBusy === row._key} title="Eliminar">
+                        <button className="btn btn-ghost btn-sm icon-only text-danger"
+                          onClick={() => setConfirmDelete(row)} disabled={rowBusy === row._key} title="Eliminar" aria-label={`Eliminar ${row.nombre_etapa}`}>
                           {rowBusy === row._key
-                            ? <Icon name="refresh" size={14} style={{ animation: "spin 0.7s linear infinite" }} />
-                            : <Icon name="x" size={14} />}
+                            ? <Icon className="spin" name="refresh" size={16} />
+                            : <Icon name="trash" size={16} />}
                         </button>
                       </div>
                     </td>
@@ -974,7 +907,7 @@ export function ConfigProyecto() {
           </div>
         )}
 
-        <div style={{ padding: "14px 20px", borderTop: "1px solid var(--line-cream)", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+        <div className="panel-foot">
           <button className="btn btn-ghost btn-sm" onClick={() => setModal({ mode: "add" })}>
             <Icon name="plus" size={15} /> Agregar etapa
           </button>
@@ -997,7 +930,7 @@ export function ConfigProyecto() {
       )}
       {modal?.mode === "edit" && (
         <EtapaModal
-          initial={{ nombre_etapa: modal.row.nombre_etapa, fase: modal.row.fase || "", UM: modal.row.UM || "", total: modal.row.total ?? "", incidencia: modal.row.incidencia ?? "" }}
+          initial={{ nombre_etapa: modal.row.nombre_etapa, fase: modal.row.fase || "", UM: modal.row.UM || "", total: modal.row.total ?? "", incidencia: modal.row.incidencia ?? "", costo_unitario: modal.row.costo_unitario ?? "" }}
           disponible={disponible}
           fases={fases}
           onFaseCreated={(f) => setFases((prev) => [...prev, f].sort((a, b) => a.nombre.localeCompare(b.nombre)))}
@@ -1034,16 +967,6 @@ export function ConfigProyecto() {
         />
       )}
 
-      {toast && (
-        <div style={{
-          position: "fixed", bottom: 28, left: "50%", transform: "translateX(-50%)",
-          background: "var(--surface)", border: "1.5px solid var(--line-cream)",
-          borderRadius: "var(--r-md)", padding: "12px 22px", boxShadow: "0 8px 32px rgba(0,0,0,0.18)",
-          fontSize: 14, fontWeight: 600, zIndex: 99,
-        }}>
-          {toast}
-        </div>
-      )}
     </div>
   );
 }

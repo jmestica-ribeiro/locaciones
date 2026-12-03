@@ -1,5 +1,6 @@
 import React from 'react';
 import { Icon, clsx } from '../components.jsx';
+import { Select } from '../ui/Select.jsx';
 import { SECTORES, STATUS_DEFINITIVA, fmtFecha, porOrden, norm, statusPill, exportarAccionesDefinitivasXlsx } from '../obiras.js';
 
 /** Listado de todas las acciones definitivas cargadas en las obiras. */
@@ -43,7 +44,7 @@ export function AccionesDefinitivasDrawer({ obiras, onClose, onAbrirObira }) {
             <h2>Listado de acciones definitivas</h2>
             <p>Contramedidas cargadas en cada obira · {items.length} en total</p>
           </div>
-          <button className="btn btn-cream btn-sm" style={{ marginLeft: "auto" }} onClick={onClose} title="Cerrar">
+          <button className="btn btn-cream btn-sm ml-auto" onClick={onClose} title="Cerrar">
             <Icon name="x" size={16} />
           </button>
         </div>
@@ -55,15 +56,10 @@ export function AccionesDefinitivasDrawer({ obiras, onClose, onAbrirObira }) {
               <input className="rec-search-input" placeholder="Buscar contramedida, obira, responsable…" value={query} onChange={(e) => setQuery(e.target.value)} />
             </div>
             <div className="obi-tools">
-              <select className="select obi-select-sm" value={sector} onChange={(e) => setSector(e.target.value)} aria-label="Sector">
-                <option value="">Todos los sectores</option>
-                {SECTORES.map((s) => <option key={s}>{s}</option>)}
-              </select>
-              <select className="select obi-select-sm" value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Status">
-                <option value="">Todos los status</option>
-                {opcionesStatus.map((s) => <option key={s}>{s}</option>)}
-                <option value="__sin">Sin status</option>
-              </select>
+              <Select size="sm" className="sel-inline" aria-label="Sector" value={sector} onChange={setSector}
+                options={[{ value: "", label: "Todos los sectores" }, ...SECTORES]} />
+              <Select size="sm" className="sel-inline" aria-label="Status" value={status} onChange={setStatus}
+                options={[{ value: "", label: "Todos los status" }, ...opcionesStatus, { type: "separator" }, { value: "__sin", label: "Sin status" }]} />
               <button className="btn btn-cream btn-sm" onClick={exportar} disabled={exportando || filtrados.length === 0}>
                 <Icon name="download" size={14} /> {exportando ? "Exportando…" : "Exportar a Excel"}
               </button>

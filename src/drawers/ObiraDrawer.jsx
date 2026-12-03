@@ -1,5 +1,6 @@
 import React from 'react';
 import { Icon, clsx } from '../components.jsx';
+import { Select } from '../ui/Select.jsx';
 import { guardarObira, deleteObira } from '../supabase.js';
 import {
   SECTORES, UNIDADES, ESTADOS, STATUS_ANORMALIDAD, STATUS_DEFINITIVA, ISHIKAWA,
@@ -53,7 +54,7 @@ const DL_RESPONSABLES = "obi-dl-responsables";
 /* ── Campo con label / error ───────────────────────────────────────────── */
 function Campo({ label, req, error, hint, span, children }) {
   return (
-    <div className={clsx("field", span && `obi-span-${span}`)} style={{ marginBottom: 0 }}>
+    <div className={`${clsx("field", span && `obi-span-${span}`)} mb-0`}>
       <label>{label}{req && <> <span className="req">*</span></>}</label>
       {children}
       {hint && <div className="hint">{hint}</div>}
@@ -66,10 +67,7 @@ function Control({ col, value, onChange, bad }) {
   const common = { value: value ?? "", onChange: (e) => onChange(e.target.value) };
   if (col.type === "select") {
     return (
-      <select className={clsx("select", bad && "bad")} {...common}>
-        <option value="">— Seleccionar —</option>
-        {col.options.map((o) => <option key={o}>{o}</option>)}
-      </select>
+      <Select allowEmpty invalid={bad} aria-label={col.label} value={value ?? ""} onChange={onChange} options={col.options} />
     );
   }
   if (col.type === "textarea") {
@@ -286,11 +284,11 @@ export function ObiraDrawer({ obira, ubicaciones = [], responsables = [], isAdmi
       <div className="drawer obi-drawer" role="dialog" aria-modal="true" aria-label={esNueva ? "Nueva obira" : `Obira ${obira.id}`}>
         <div className="drawer-head">
           <div className="ch-icon"><Icon name={esNueva ? "plus" : "layers"} size={20} /></div>
-          <div style={{ minWidth: 0 }}>
+          <div className="min-w-0">
             <h2>{esNueva ? "Nueva obira" : `Obira #${obira.id}`}</h2>
             <p className="obi-head-sub">{esNueva ? "Completá la información del problema" : obira.titulo}</p>
           </div>
-          <button className="btn btn-cream btn-sm" style={{ marginLeft: "auto" }} onClick={pedirCerrar} title="Cerrar">
+          <button className="btn btn-cream btn-sm ml-auto" onClick={pedirCerrar} title="Cerrar">
             <Icon name="x" size={16} />
           </button>
         </div>
@@ -308,10 +306,7 @@ export function ObiraDrawer({ obira, ubicaciones = [], responsables = [], isAdmi
           {/* ── Datos del problema ── */}
           <div className="obi-grid">
             <Campo label="Sector" req error={errores.sector}>
-              <select className={clsx("select", errores.sector && "bad")} value={form.sector} onChange={(e) => set("sector", e.target.value)}>
-                <option value="">— Seleccionar —</option>
-                {SECTORES.map((s) => <option key={s}>{s}</option>)}
-              </select>
+              <Select allowEmpty invalid={!!errores.sector} aria-label="Sector" value={form.sector} onChange={(v) => set("sector", v)} options={SECTORES} />
             </Campo>
             <Campo label="Ubicación" req error={errores.ubicacion}>
               <input className={clsx("input", errores.ubicacion && "bad")} list={DL_UBICACIONES} placeholder="Ej: LAJE48"
@@ -344,15 +339,10 @@ export function ObiraDrawer({ obira, ubicaciones = [], responsables = [], isAdmi
                 value={form.cantidad} onChange={(e) => set("cantidad", e.target.value)} />
             </Campo>
             <Campo label="Unidad" req error={errores.unidad}>
-              <select className={clsx("select", errores.unidad && "bad")} value={form.unidad} onChange={(e) => set("unidad", e.target.value)}>
-                <option value="">— Seleccionar —</option>
-                {UNIDADES.map((u) => <option key={u}>{u}</option>)}
-              </select>
+              <Select allowEmpty invalid={!!errores.unidad} aria-label="Unidad" value={form.unidad} onChange={(v) => set("unidad", v)} options={UNIDADES} />
             </Campo>
             <Campo label="Estado general" req error={errores.estado}>
-              <select className={clsx("select", errores.estado && "bad")} value={form.estado} onChange={(e) => set("estado", e.target.value)}>
-                {ESTADOS.map((s) => <option key={s}>{s}</option>)}
-              </select>
+              <Select invalid={!!errores.estado} aria-label="Estado" value={form.estado} onChange={(v) => set("estado", v)} options={ESTADOS} />
             </Campo>
           </div>
 
@@ -369,7 +359,7 @@ export function ObiraDrawer({ obira, ubicaciones = [], responsables = [], isAdmi
           />
 
           {/* ── Acción inmediata ── */}
-          <div className="obi-grid" style={{ marginTop: 28 }}>
+          <div className="obi-grid mt-7">
             <Campo label="Acción inmediata" span={4}>
               <textarea className="textarea" rows={2} placeholder="Describir la acción inmediata tomada"
                 value={form.accion_inmediata} onChange={(e) => set("accion_inmediata", e.target.value)} />
@@ -397,7 +387,7 @@ export function ObiraDrawer({ obira, ubicaciones = [], responsables = [], isAdmi
           </section>
 
           {/* ── Causa raíz ── */}
-          <div className="obi-grid" style={{ marginTop: 28 }}>
+          <div className="obi-grid mt-7">
             <Campo label="Causa raíz preliminar" span={4}
               hint="Volcá acá la causa raíz que surge del análisis Ishikawa o el resumen de avance de la investigación.">
               <textarea className="textarea" rows={2} placeholder="Describir la causa raíz preliminar"
@@ -437,7 +427,7 @@ export function ObiraDrawer({ obira, ubicaciones = [], responsables = [], isAdmi
             <button className="btn btn-cream" onClick={pedirCerrar} disabled={saving}>Cancelar</button>
             <button className="btn btn-gold" onClick={handleGuardar} disabled={saving}>
               {saving
-                ? <><Icon name="refresh" size={15} style={{ animation: "spin 0.7s linear infinite" }} /> Guardando…</>
+                ? <><Icon className="spin" name="refresh" size={15} /> Guardando…</>
                 : <><Icon name="check" size={15} /> Guardar</>}
             </button>
           </div>
@@ -445,7 +435,7 @@ export function ObiraDrawer({ obira, ubicaciones = [], responsables = [], isAdmi
       </div>
 
       {confirm && (
-        <div className="scrim" style={{ justifyContent: "center", alignItems: "center", zIndex: 50 }}
+        <div className="scrim scrim-center z-modal"
           onMouseDown={(e) => e.target === e.currentTarget && !eliminando && setConfirm(null)}>
           <div className="rec-confirm">
             {confirm === "cerrar" ? (
@@ -453,14 +443,14 @@ export function ObiraDrawer({ obira, ubicaciones = [], responsables = [], isAdmi
             ) : (
               <p>¿Eliminar la obira <b>#{obira.id}</b>? Se van a borrar también sus repeticiones y acciones. Esta acción no se puede deshacer.</p>
             )}
-            <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", marginTop: 18 }}>
+            <div className="form-actions">
               <button className="btn btn-cream btn-sm" onClick={() => setConfirm(null)} disabled={eliminando}>
                 {confirm === "cerrar" ? "Seguir editando" : "Cancelar"}
               </button>
               {confirm === "cerrar" ? (
-                <button className="btn btn-sm" style={{ background: "var(--red)", color: "#fff" }} onClick={onClose}>Descartar cambios</button>
+                <button className="btn btn-sm btn-danger" onClick={onClose}>Descartar cambios</button>
               ) : (
-                <button className="btn btn-sm" style={{ background: "var(--red)", color: "#fff" }} onClick={handleEliminar} disabled={eliminando}>
+                <button className="btn btn-sm btn-danger" onClick={handleEliminar} disabled={eliminando}>
                   {eliminando ? "Eliminando…" : "Eliminar"}
                 </button>
               )}

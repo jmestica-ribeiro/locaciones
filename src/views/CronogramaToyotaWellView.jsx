@@ -3,6 +3,8 @@ import {
   ResponsiveContainer, ComposedChart, Area, Line, XAxis, YAxis, CartesianGrid, Tooltip, ReferenceLine,
 } from 'recharts';
 import { Icon, clsx } from '../components.jsx';
+import { AnimatedNumber } from '../ui/AnimatedNumber.jsx';
+import { Select } from '../ui/Select.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useProjects } from '../context/ProjectsContext.jsx';
 import { getCronogramaToyotaWell } from '../supabase.js';
@@ -82,10 +84,8 @@ function CurvaAvanceCard({ crono, hoy }) {
           </div>
         </div>
         <div className="ch-right">
-          <select className="select tw-ambito" value={ambito} onChange={(e) => setAmbito(e.target.value)} aria-label="Ámbito del gráfico">
-            <option value="">Todo el cronograma</option>
-            {etapas.map((n) => <option key={n.id} value={n.id}>{n.nombre}</option>)}
-          </select>
+          <Select size="sm" className="sel-inline sel-dark" aria-label="Ámbito del gráfico" value={ambito} onChange={setAmbito}
+            options={[{ value: "", label: "Todo el cronograma" }, ...etapas.map((n) => ({ value: n.id, label: n.nombre }))]} />
         </div>
       </div>
       <div className="tw-legend">
@@ -253,7 +253,7 @@ export function CronogramaToyotaWellView({ sector }) {
 
   return (
     <div className="fade-in">
-      <div className="home-head" style={{ marginBottom: 14 }}>
+      <div className="home-head mb-4">
         <div>
           <h2 className="home-h2">Cronograma de implementación</h2>
           <p className="home-sub">
@@ -269,7 +269,7 @@ export function CronogramaToyotaWellView({ sector }) {
       </div>
 
       {loading && tareas.length === 0 ? (
-        <div className="rec-table-outer"><div className="rec-empty"><Icon name="refresh" size={22} style={{ animation: "spin 0.7s linear infinite" }} /></div></div>
+        <div className="rec-table-outer"><div className="rec-empty"><Icon className="spin" name="refresh" size={22} /></div></div>
       ) : error ? (
         <div className="rec-table-outer">
           <div className="rec-empty">
@@ -286,7 +286,7 @@ export function CronogramaToyotaWellView({ sector }) {
           <div className="kpi-row tw-kpis">
             <div className="kpi">
               <div className="kpi-ic" style={{ background: "rgba(90,168,90,0.16)", color: C_REAL }}><Icon name="gauge" /></div>
-              <div className="kpi-val">{nf1.format(k.real)}<small> %</small></div>
+              <div className="kpi-val"><AnimatedNumber value={k.real} format={nf1.format} /><small> %</small></div>
               <div className="kpi-lbl">Avance real · plan a hoy {pct(k.plan)}</div>
             </div>
             <div className="kpi">
@@ -300,7 +300,7 @@ export function CronogramaToyotaWellView({ sector }) {
             <button type="button" className={clsx("kpi tw-kpi-btn", filtro === "atrasadas" && "on")} onClick={() => setFiltro((f) => (f === "atrasadas" ? "" : "atrasadas"))}
               title="Ver las tareas atrasadas">
               <div className="kpi-ic" style={{ background: "rgba(226,73,59,0.16)", color: "var(--red)" }}><Icon name="alert" /></div>
-              <div className="kpi-val">{k.atrasadas}</div>
+              <div className="kpi-val"><AnimatedNumber value={k.atrasadas} /></div>
               <div className="kpi-lbl">
                 Tareas atrasadas · {k.sinJustificar > 0
                   ? <b className="tw-kpi-desvio pos">{k.sinJustificar} sin justificar</b>
@@ -310,7 +310,7 @@ export function CronogramaToyotaWellView({ sector }) {
             <button type="button" className={clsx("kpi tw-kpi-btn", filtro === "lista" && "on")} onClick={() => setFiltro((f) => (f === "lista" ? "" : "lista"))}
               title="Ver las tareas que ya pueden empezar">
               <div className="kpi-ic" style={{ background: "rgba(231,177,58,0.16)", color: "var(--gold-2)" }}><Icon name="target" /></div>
-              <div className="kpi-val">{k.listas}</div>
+              <div className="kpi-val"><AnimatedNumber value={k.listas} /></div>
               <div className="kpi-lbl">
                 Listas para empezar · {k.enCurso} en curso
                 {k.bloqueadas > 0 && <> · <b className="tw-kpi-desvio pos">{k.bloqueadas} bloqueada{k.bloqueadas !== 1 ? "s" : ""}</b></>}
@@ -328,9 +328,8 @@ export function CronogramaToyotaWellView({ sector }) {
                 {query && <button className="obi-iconlink" onClick={() => setQuery("")} title="Limpiar búsqueda"><Icon name="x" size={13} /></button>}
               </div>
               <div className="obi-tools">
-                <select className="select obi-select-sm" value={filtro} onChange={(e) => setFiltro(e.target.value)} aria-label="Filtrar por estado">
-                  {FILTROS_ESTADO.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
-                </select>
+                <Select size="sm" className="sel-inline" aria-label="Filtrar por estado" value={filtro} onChange={setFiltro}
+                  options={FILTROS_ESTADO.map((f) => ({ value: f.id, label: f.label }))} />
                 <button className="btn btn-cream btn-sm" onClick={cerrados.size ? expandirTodo : contraerAEtapas} disabled={filtrando}
                   title={filtrando ? "Con búsqueda o filtro se muestra todo expandido" : undefined}>
                   <Icon name={cerrados.size ? "chevDown" : "chevUp"} size={14} /> {cerrados.size ? "Expandir todo" : "Contraer a etapas"}

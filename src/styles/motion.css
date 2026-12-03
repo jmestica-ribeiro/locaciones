@@ -1,0 +1,121 @@
+/* ═══════════════════════════════════════════════════════════════
+   Movimiento: transiciones de pantalla, entradas escalonadas,
+   salidas de capas, barras de progreso y respuesta al tacto.
+   Usa los tokens --dur-* y --ease-* (tokens.css), que valen 0 con
+   "reducir movimiento"; además app.css corta toda animación en ese caso.
+   ═══════════════════════════════════════════════════════════════ */
+
+:root { --dur-4: 480ms; --ease-in: cubic-bezier(0.4, 0, 1, 1); --stagger: 45ms; }
+
+/* ── 1. Cambio de pantalla ─────────────────────────────────────── */
+.route-view { animation: route-in var(--dur-3) var(--ease-out) both; }
+@keyframes route-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+/* La vista ya entra con la ruta: evitar doble animación */
+.route-view > .fade-in { animation: none; }
+
+/* ── 2. Entradas escalonadas (tarjetas, KPIs, filas) ───────────── */
+:where(.dash-kpis, .proj-grid, .board-grid, .etd-kpis, .etd-kpi-grid, .hf-sum-kpis, .npt-kpis, .cert-kpis, .mail-items, .grid-2, .mail-grid) > *,
+:where(.tbl, .rec-table, .cert-table) tbody > tr {
+  animation: rise var(--dur-3) var(--ease-out) both;
+}
+:where(.tbl, .rec-table, .cert-table) tbody > tr { animation-name: row-in; }
+@keyframes rise { from { opacity: 0; transform: translateY(10px) scale(0.985); } to { opacity: 1; transform: none; } }
+@keyframes row-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+
+:where(.dash-kpis, .proj-grid, .board-grid, .etd-kpis, .etd-kpi-grid, .hf-sum-kpis, .npt-kpis, .cert-kpis, .mail-items, .grid-2, .mail-grid) > *:nth-child(2),
+:where(.tbl, .rec-table, .cert-table) tbody > tr:nth-child(2) { animation-delay: calc(var(--stagger) * 1); }
+:where(.dash-kpis, .proj-grid, .board-grid, .etd-kpis, .etd-kpi-grid, .hf-sum-kpis, .npt-kpis, .cert-kpis, .mail-items, .grid-2, .mail-grid) > *:nth-child(3),
+:where(.tbl, .rec-table, .cert-table) tbody > tr:nth-child(3) { animation-delay: calc(var(--stagger) * 2); }
+:where(.dash-kpis, .proj-grid, .board-grid, .etd-kpis, .etd-kpi-grid, .hf-sum-kpis, .npt-kpis, .cert-kpis, .mail-items, .grid-2, .mail-grid) > *:nth-child(4),
+:where(.tbl, .rec-table, .cert-table) tbody > tr:nth-child(4) { animation-delay: calc(var(--stagger) * 3); }
+:where(.dash-kpis, .proj-grid, .board-grid, .etd-kpis, .etd-kpi-grid, .hf-sum-kpis, .npt-kpis, .cert-kpis, .mail-items, .grid-2, .mail-grid) > *:nth-child(5),
+:where(.tbl, .rec-table, .cert-table) tbody > tr:nth-child(5) { animation-delay: calc(var(--stagger) * 4); }
+:where(.dash-kpis, .proj-grid, .board-grid, .etd-kpis, .etd-kpi-grid, .hf-sum-kpis, .npt-kpis, .cert-kpis, .mail-items, .grid-2, .mail-grid) > *:nth-child(6),
+:where(.tbl, .rec-table, .cert-table) tbody > tr:nth-child(6) { animation-delay: calc(var(--stagger) * 5); }
+:where(.dash-kpis, .proj-grid, .board-grid, .etd-kpis, .etd-kpi-grid, .hf-sum-kpis, .npt-kpis, .cert-kpis, .mail-items, .grid-2, .mail-grid) > *:nth-child(7),
+:where(.tbl, .rec-table, .cert-table) tbody > tr:nth-child(7) { animation-delay: calc(var(--stagger) * 6); }
+:where(.dash-kpis, .proj-grid, .board-grid, .etd-kpis, .etd-kpi-grid, .hf-sum-kpis, .npt-kpis, .cert-kpis, .mail-items, .grid-2, .mail-grid) > *:nth-child(n+8),
+:where(.tbl, .rec-table, .cert-table) tbody > tr:nth-child(n+8) { animation-delay: calc(var(--stagger) * 7); }
+
+/* ── 3. Barras de progreso: crecen al aparecer y al cambiar ────── */
+.bar-fill, .forecast-bar-fill, .tw-prog-fill, .cert-bar span {
+  transform-origin: left center;
+  animation: grow-x var(--dur-4) var(--ease-out) both;
+  animation-delay: 120ms;
+  transition: width var(--dur-4) var(--ease-out), background-color var(--dur-2);
+}
+@keyframes grow-x { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+
+/* ── 4. Respuesta al tacto y al pasar el mouse ─────────────────── */
+.btn {
+  transition: transform var(--dur-1) var(--ease-out), filter var(--dur-2), background-color var(--dur-2),
+              color var(--dur-2), box-shadow var(--dur-2), opacity var(--dur-2);
+}
+.btn:active:not(:disabled) { transform: scale(0.97); transition-duration: 60ms; }
+.btn:disabled { transition: opacity var(--dur-2); }
+
+.chip, .board-tab, .nav-item, .seg button, .mail-item, .sel-trigger, .sel-opt, .ncs-btn,
+.tabbar a, .tabbar button, .input, .proj-card, .dk-card, .kpi, .card, .etd-stat, .npt-kpi, .cert-kpi {
+  transition-property: background-color, color, border-color, box-shadow, transform, opacity;
+  transition-duration: var(--dur-2);
+  transition-timing-function: var(--ease-out);
+}
+.chip:active, .board-tab:active, .seg button:active, .mail-item:active, .ncs-btn:active,
+.tabbar a:active, .tabbar button:active, .nav-item:active { transform: scale(0.96); transition-duration: 60ms; }
+.proj-card:active { transform: scale(0.99); transition-duration: 60ms; }
+
+/* Pestaña activa: leve "pop" al seleccionarse */
+.board-tab.on, .chip.on, .nav-item.active { animation: select-pop var(--dur-3) var(--ease-spring); }
+@keyframes select-pop { 0% { transform: scale(0.94); } 100% { transform: none; } }
+
+/* Foco visible que aparece suave */
+:focus-visible { transition: outline-offset var(--dur-1) var(--ease-out); }
+
+/* Hover solo donde hay mouse: en tablet no queda "pegado" */
+@media (hover: hover) and (pointer: fine) {
+  .kpi:hover, .etd-stat:hover, .npt-kpi:hover, .cert-kpi:hover { transform: translateY(-2px); }
+}
+@media (hover: none) {
+  .btn:hover, .proj-card:hover, .dk-card-btn:hover { transform: none; }
+}
+
+/* ── 5. Paneles que se abren dentro de la vista ────────────────── */
+.board-filters, .hf-panel-grid, .usr-alert, .cert-warn, .bf-active-notice {
+  animation: unfold var(--dur-3) var(--ease-out) both;
+}
+@keyframes unfold { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+
+/* Imágenes y fotos: aparecen sin "parpadeo" */
+img { animation: fadein var(--dur-3) ease both; }
+
+/* Números animados: ancho estable mientras cuentan */
+.num-anim { font-variant-numeric: tabular-nums; }
+
+/* ── 6. Salidas (copias que crea ui/motion.js) ─────────────────── */
+.is-leaving, .is-leaving * { pointer-events: none !important; }
+.is-leaving * { animation: none !important; }
+
+.scrim.is-leaving, .pb-scrim.is-leaving, .sheet-scrim.is-leaving {
+  animation: fade-out 240ms var(--ease-in) both !important;
+}
+@keyframes fade-out { from { opacity: 1; } to { opacity: 0; } }
+
+.is-leaving > .drawer { animation: drawer-out 240ms var(--ease-in) both !important; }
+@keyframes drawer-out { from { transform: none; } to { transform: translateX(48px); } }
+
+.is-leaving > :is(.pb-modal, .rec-modal, .export-modal, .rec-confirm) {
+  animation: modal-out 200ms var(--ease-in) both !important;
+}
+@keyframes modal-out { from { transform: none; } to { transform: translateY(12px) scale(0.97); } }
+
+.is-leaving > .sheet, .is-leaving > .nc-panel.sheet { animation: sheet-out 240ms var(--ease-in) both !important; }
+@keyframes sheet-out { from { transform: none; } to { transform: translateY(100%); } }
+
+.sel-pop.is-leaving { animation: fade-out 140ms var(--ease-in) both !important; }
+
+/* En celular, drawers y modales son hojas: salen hacia abajo */
+@media (max-width: 767px) {
+  .is-leaving > :is(.drawer, .pb-modal, .rec-modal, .export-modal, .rec-confirm) {
+    animation: sheet-out 240ms var(--ease-in) both !important;
+  }
+}

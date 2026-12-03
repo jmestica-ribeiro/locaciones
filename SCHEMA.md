@@ -59,6 +59,7 @@ Etapas o ítems contractuales de un proyecto. Cada proyecto tiene múltiples eta
 | `UM` | text | SÍ | Unidad de medida (`m`, `m²`, `m³`, `ml`, `tn`, `u`, etc.) |
 | `total` | numeric | SÍ | Cantidad total planificada en la unidad `UM` |
 | `incidencia` | numeric | SÍ | Peso porcentual de la etapa sobre el avance total del proyecto (0–100, deben sumar 100) |
+| `costo_unitario` | numeric | NO (default 0) | Costo por unidad `UM`. Certificación actual = `min(ejecutado, total) × costo_unitario`; proyectada = `total × costo_unitario` |
 | `created_at` | timestamptz | SÍ | Fecha de creación |
 
 **Notas:** El progreso ejecutado de cada etapa se calcula sumando `Avance.total_avance` donde `Avance.nombre_etapa = Etapas.nombre_etapa`. No hay FK directa entre `Avance` y `Etapas` — la relación es por nombre de etapa.

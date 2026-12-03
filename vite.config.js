@@ -11,10 +11,10 @@ export default defineConfig({
         name: 'RIBEIRO — Locaciones',
         short_name: 'Locaciones',
         description: 'Gestión de locaciones y obras',
-        theme_color: '#1a1a2e',
-        background_color: '#1a1a2e',
+        theme_color: '#211f1a',
+        background_color: '#efe6d2',
         display: 'standalone',
-        orientation: 'portrait',
+        orientation: 'any',
         start_url: '/',
         icons: [
           {
