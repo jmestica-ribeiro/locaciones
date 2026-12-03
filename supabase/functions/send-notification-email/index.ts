@@ -340,7 +340,10 @@ async function handleApp(req) {
   const token = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
   if (!token) return json({ error: "No autenticado" }, 401);
   const { data: who, error: whoErr } = await db.auth.getUser(token);
-  if (whoErr || !who?.user) return json({ error: "Sesión inválida" }, 401);
+  if (whoErr || !who?.user) {
+    console.error("send-notification-email: token rechazado", whoErr?.message);
+    return json({ error: `Sesión inválida${whoErr?.message ? ": " + whoErr.message : ""}. Cerrá sesión y volvé a entrar.` }, 401);
+  }
   const { data: perfil } = await db.from("profiles").select("rol").eq("id", who.user.id).single();
   const esAdmin = perfil?.rol === "admin";
 

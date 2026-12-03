@@ -7,6 +7,9 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
+      // Los íconos ya entran por globPatterns: si el plugin los agrega otra vez,
+      // workbox falla con add-to-cache-list-conflicting-entries y el SW no se instala.
+      includeManifestIcons: false,
       manifest: {
         name: 'RIBEIRO — Locaciones',
         short_name: 'Locaciones',

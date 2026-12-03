@@ -393,8 +393,13 @@ export async function marcarTodasNotificacionesLeidas(userId) {
 }
 
 // ── Correo de partes (Edge Function send-notification-email) ───────────────
-async function notifFn(payload) {
+async function notifFn(payload, reintento = true) {
   const { data, error } = await supabase.functions.invoke("send-notification-email", { body: payload });
+  // Token vencido o invalidado: se renueva la sesión y se reintenta una vez
+  if (error && reintento && error.context?.status === 401) {
+    const { error: refErr } = await supabase.auth.refreshSession();
+    if (!refErr) return notifFn(payload, false);
+  }
   if (error) {
     let msg = error.message;
     try { const b = await error.context?.json?.(); if (b?.error) msg = b.error; } catch {}
