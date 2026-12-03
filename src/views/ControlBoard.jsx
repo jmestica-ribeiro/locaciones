@@ -40,6 +40,33 @@ function ChartTip({ active, payload, label, unit, fmtLabel }) {
   );
 }
 
+// Tooltip de la curva de avance: mismos redondeos que las cards y desvío real − plan
+function CurvaTip({ active, payload, label, planRef }) {
+  if (!active || !payload?.length) return null;
+  const row = payload[0].payload;
+  const f1 = (v) => (Math.round(v * 10) / 10).toLocaleString("es-AR");
+  const real = row.Real, plan = planRef ? row[planRef] : undefined;
+  const desv = real != null && plan != null ? Math.round((real - plan) * 10) / 10 : null;
+  return (
+    <div className="rc-tip">
+      <div className="t">{tsAFecha(label)}{row._hoy && " · Hoy"}</div>
+      {payload.filter((x) => x.value != null).map((x, i) => (
+        <div className="r" key={i}>
+          <span className="d" style={{ background: x.color || x.fill }} />
+          {x.name}<b>{f1(x.value)} %</b>
+        </div>
+      ))}
+      {desv != null && (
+        <div className="r rc-tip-desv">
+          Desvío<b style={{ color: desv >= 0 ? "var(--green)" : desv > -5 ? "var(--gold-2)" : "var(--red)" }}>
+            {desv > 0 ? "+" : ""}{f1(desv)} pp
+          </b>
+        </div>
+      )}
+    </div>
+  );
+}
+
 // Tooltip de "Aporte diario": % de obra por fase + cantidades reales con su unidad
 function ProduccionTip({ active, payload, label, faseColor }) {
   if (!active || !payload?.length) return null;
@@ -537,6 +564,20 @@ export function ControlBoard() {
           });
           const hasData = mergedData.length > 0;
           const tHoy = isoATs(hoy);
+          // Fila de hoy con el plan interpolado y el avance real actual: así el gráfico
+          // muestra exactamente lo mismo que las cards "Plan a hoy" y "Desvío".
+          if (hasData) {
+            let filaHoy = mergedData.find((r) => r.t === tHoy);
+            if (!filaHoy) { filaHoy = { t: tHoy }; mergedData.push(filaHoy); mergedData.sort((a, b) => a.t - b.t); }
+            filaHoy._hoy = true;
+            curvasPlan.forEach((c) => {
+              if (filaHoy[c.nombre] == null && (c.PuntosCurva || []).length) {
+                const v = planEnFecha(c.PuntosCurva, hoy);
+                if (v != null) filaHoy[c.nombre] = Math.round(v * 100) / 100;
+              }
+            });
+            if (d.curve.length && (!fechaHasta || fechaHasta >= hoy)) filaHoy.Real = totalPct;
+          }
           const tMin = hasData ? Math.min(mergedData[0].t, tHoy) : tHoy;
           const tMax = hasData ? Math.max(mergedData.at(-1).t, tHoy) : tHoy;
           return (
@@ -580,9 +621,13 @@ export function ControlBoard() {
                       <CartesianGrid stroke={GRID} vertical={false} />
                       <XAxis dataKey="t" type="number" scale="time" domain={[tMin, tMax]} tickFormatter={tsAFecha} tick={AXIS} axisLine={false} tickLine={false} minTickGap={24} />
                       <YAxis tick={AXIS} axisLine={false} tickLine={false} unit="%" width={42} domain={[0, 100]} />
-                      <Tooltip content={<ChartTip unit="%" fmtLabel={tsAFecha} />} />
+                      <Tooltip content={<CurvaTip planRef={curvaRef?.nombre} />} />
                       <ReferenceLine x={tHoy} stroke="rgba(255,255,255,0.35)" strokeDasharray="3 3"
-                        label={{ value: "Hoy", position: "insideTopLeft", fontSize: 11, fill: "#cfc7b6", offset: 6 }} />
+                        label={{
+                          value: desvio != null ? `Hoy · ${desvio > 0 ? "+" : ""}${desvio.toLocaleString("es-AR")} pp` : "Hoy",
+                          position: "insideTopLeft", fontSize: 11, offset: 6,
+                          fill: desvio == null ? "#cfc7b6" : desvio >= 0 ? "#74c074" : desvio > -5 ? "#f2c451" : "#e2493b",
+                        }} />
                       {curvasPlan.map((c, i) => (
                         <Area key={c.id} type="monotone" dataKey={c.nombre} stroke={CURVE_COLORS[i % CURVE_COLORS.length]} strokeWidth={2} strokeDasharray="5 4" fill="none" dot={{ r: 3, fill: CURVE_COLORS[i % CURVE_COLORS.length] }} connectNulls />
                       ))}
