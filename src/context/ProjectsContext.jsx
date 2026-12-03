@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useRef, useCallback } from 'react';
 import { getProyectos, getEtapasByProyecto, getAvanceByProyecto, upsertProyecto, upsertEtapas, getFases, insertFase, insertAvance, insertRecursos, uploadFoto, enviarCorreoParte } from '../supabase.js';
 import { ETAPAS_LOCACION, FASES_LOCACION } from '../etapasLocacion.js';
+import { calcularTablero } from '../tableroDatos.js';
 import { cacheGet, cacheSet, outboxAdd, outboxGetAll, outboxDelete, outboxCount } from '../db.js';
 import { useAuth } from './AuthContext.jsx';
 
@@ -11,13 +12,6 @@ const STATUS_COLOR = { "En curso": "#e7b13a", "Finalizado": "#74c074", "Pausado"
 
 const load = (k, d) => { try { const v = localStorage.getItem("rib_" + k); return v === null ? d : JSON.parse(v); } catch { return d; } };
 const save = (k, v) => { try { localStorage.setItem("rib_" + k, JSON.stringify(v)); } catch {} };
-
-const fmtD = (s) => {
-  try {
-    const d = new Date(s + "T00:00:00");
-    return `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}`;
-  } catch { return s; }
-};
 
 // ── Serialización de fotos para IndexedDB ──────────────────────────────────
 // File objects no son serializables; los convertimos a ArrayBuffer + metadata.
@@ -40,17 +34,6 @@ function deserializeFotos(fotos) {
   });
 }
 
-// Aporte de un avance a la curva real, con tope en el 100% del ítem: se lleva
-// el acumulado por etapa y solo cuenta la parte que queda dentro del total.
-export function cappedContrib(acumEtapa, a, etDB) {
-  const total = Number(etDB.total);
-  const prev = acumEtapa[a.nombre_etapa] || 0;
-  const next = prev + (Number(a.total_avance) || 0);
-  acumEtapa[a.nombre_etapa] = next;
-  const dentro = Math.min(Math.max(next, 0), total) - Math.min(Math.max(prev, 0), total);
-  return dentro / total * (Number(etDB.incidencia) || 0);
-}
-
 async function mapProyecto(p, colorIndex, cachedEtapas, cachedAvance) {
   let etapasDB, avancesDB;
 
@@ -68,99 +51,9 @@ async function mapProyecto(p, colorIndex, cachedEtapas, cachedAvance) {
 
   const color = PALETTE[colorIndex % PALETTE.length];
 
-  const seenAvances = new Set();
-  const avancesDedups = (avancesDB || []).filter((a) => {
-    if (seenAvances.has(a.id)) return false;
-    seenAvances.add(a.id);
-    return true;
+  const t = calcularTablero(etapasDB, avancesDB, {
+    colorDe: (j) => PALETTE[(colorIndex + j + 1) % PALETTE.length],
   });
-
-  const etapas = (etapasDB || []).map((e, j) => {
-    const done = avancesDedups
-      .filter((a) => a.nombre_etapa === e.nombre_etapa)
-      .reduce((s, a) => s + (Number(a.total_avance) || 0), 0);
-    return {
-      id: e.ID,
-      tag: e.fase || "",
-      name: e.nombre_etapa || "",
-      done,
-      total: Number(e.total) || 0,
-      unit: e.UM || "",
-      costo: Number(e.costo_unitario) || 0,
-      color: PALETTE[(colorIndex + j + 1) % PALETTE.length],
-    };
-  });
-  const progress = Math.round(
-    etapas.reduce((s, e, j) => {
-      if (!e.total) return s;
-      // Tope 100% por ítem: lo ejecutado de más no suma al avance global
-      const pct = Math.min(e.done / e.total, 1);
-      return s + pct * (Number(etapasDB[j].incidencia) || 0);
-    }, 0)
-  );
-
-  const sortedAvances = [...avancesDedups].sort(
-    (a, b) => new Date(a.fecha_avance || a.created_at) - new Date(b.fecha_avance || b.created_at)
-  );
-  const byDateCurve = {};
-  const acumEtapa = {};
-  sortedAvances.forEach((a) => {
-    const date = a.fecha_avance || a.created_at?.slice(0, 10);
-    if (!date) return;
-    const etDB = (etapasDB || []).find((e) => e.nombre_etapa === a.nombre_etapa);
-    if (!etDB || !Number(etDB.total)) return;
-    byDateCurve[date] = (byDateCurve[date] || 0) + cappedContrib(acumEtapa, a, etDB);
-  });
-  const curveEntries = Object.entries(byDateCurve).sort((a, b) => a[0].localeCompare(b[0]));
-  let acc = 0;
-  const curve = curveEntries.map(([d, v]) => {
-    acc += v;
-    return { d: fmtD(d), iso: d, real: Math.round(Math.min(acc, 100)) };
-  });
-
-  const byDateDaily = {};
-  sortedAvances.forEach((a) => {
-    const date = a.fecha_avance || a.created_at?.slice(0, 10);
-    if (!date) return;
-    if (!a.nombre_etapa) return; // filas "solo NPT" no aportan avance
-    const key = a.fase || a.nombre_etapa || "Sin fase";
-    if (!byDateDaily[date]) byDateDaily[date] = { d: fmtD(date) };
-    byDateDaily[date][key] = (byDateDaily[date][key] || 0) + (Number(a.total_avance) || 0);
-  });
-  const daily = Object.values(byDateDaily).slice(-10);
-
-  const velocity = curveEntries.map(([d, v]) => ({ d: fmtD(d), Velocidad: Math.round(v * 10) / 10 }));
-
-  const nptGrouped = {};
-  (avancesDB || []).filter((a) => a.motivo_npt).forEach((a) => {
-    const k = a.motivo_npt;
-    if (!nptGrouped[k]) nptGrouped[k] = { horas: 0, ocurrencias: 0 };
-    nptGrouped[k].horas += Number(a.tiempo_npt) || 1;
-    nptGrouped[k].ocurrencias += 1;
-  });
-  const npt = Object.entries(nptGrouped)
-    .map(([motivo, { horas, ocurrencias }]) => ({ motivo, horas, ocurrencias }))
-    .sort((a, b) => b.horas - a.horas);
-
-  const diasActivos = curveEntries.length;
-  const avgDailyPct = diasActivos > 0 ? acc / diasActivos : 0;
-  const diasRestantes = avgDailyPct > 0 ? Math.ceil((100 - Math.min(acc, 100)) / avgDailyPct) : null;
-
-  const allRecursos = avancesDedups.flatMap((a) => a.Recursos || []);
-  const uniqueVehiculos = new Set(allRecursos.filter((r) => r.tipo_recurso === "vehiculo").map((r) => r.detalle_recurso));
-  const uniquePersonal  = new Set(allRecursos.filter((r) => r.tipo_recurso === "personal").map((r) => r.detalle_recurso));
-  const recGrouped = { vehiculo: uniqueVehiculos.size, personal: uniquePersonal.size };
-  const REC_COLORS = { vehiculo: "#e7b13a", personal: "#5b9fd4", material: "#74c074", Otro: "#a98bd6" };
-  const distrib = Object.entries(recGrouped)
-    .filter(([, v]) => v > 0)
-    .map(([name, value], i) => ({ name, value, color: REC_COLORS[name] || PALETTE[i % PALETTE.length] }));
-  const rankMap = {};
-  allRecursos.forEach((r) => {
-    const key = r.detalle_recurso || "Sin nombre";
-    if (!rankMap[key]) rankMap[key] = { nombre: key, horas: 0, tipo: r.tipo_recurso || "Otro" };
-    rankMap[key].horas += Number(r.total_hs) || 0;
-  });
-  const recursosRanking = Object.values(rankMap).filter((r) => r.horas > 0).sort((a, b) => b.horas - a.horas).slice(0, 10);
 
   return {
     id: p.ID_Proyecto,
@@ -171,17 +64,20 @@ async function mapProyecto(p, colorIndex, cachedEtapas, cachedAvance) {
     statusColor: STATUS_COLOR[p.Estado] || "#e7b13a",
     color,
     desc: p.Descripción || "",
-    etapas,
-    etapasPlan: etapas.length,
-    etapasFin: etapas.filter((e) => e.total > 0 && e.done >= e.total).length,
-    progress,
-    recursos: { maquinas: recGrouped["vehiculo"] || 0, personas: recGrouped["personal"] || 0, materiales: recGrouped["material"] || 0, distrib, recursosRanking, maquinasDetalle: [] },
-    curve,
-    daily,
-    velocity,
-    npt,
-    diasRestantes,
-    avgDailyPct: Math.round(avgDailyPct * 10) / 10,
+    etapas: t.etapas,
+    etapasPlan: t.etapasPlan,
+    etapasFin: t.etapasFin,
+    progress: t.progress,
+    recursos: { ...t.recursos, maquinasDetalle: [] },
+    curve: t.curve,
+    daily: t.daily,
+    velocity: t.velocity,
+    npt: t.npt,
+    diasRestantes: t.diasRestantes,
+    avgDailyPct: t.avgDailyPct,
+    // Datos crudos: el tablero recalcula con filtros sobre esto (siempre frescos)
+    _raw: { etapas: etapasDB || [], avances: avancesDB || [] },
+    _colorIndex: colorIndex,
   };
 }
 
@@ -378,6 +274,8 @@ export function ProjectsProvider({ children }) {
       etapasPlan: etapasDB.length, etapasFin: 0, progress: 0,
       recursos: { maquinas: 0, personas: 0, materiales: 0, distrib: [], recursosRanking: [], maquinasDetalle: [] },
       curve: [], daily: [],
+      _raw: { etapas: etapasDB || [], avances: [] },
+      _colorIndex: i,
     };
     setProjects((prev) => [...prev, nuevo]);
     showToast(`Proyecto ${saved.ID_Proyecto} creado`);

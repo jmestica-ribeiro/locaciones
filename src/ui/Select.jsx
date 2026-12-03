@@ -37,7 +37,7 @@ function normalize(options) {
 const sameVal = (a, b) => String(a ?? "") === String(b ?? "");
 
 /* ── Posicionamiento del popover ─────────────────────────────── */
-function usePopoverPosition(open, triggerRef, menuRef) {
+function usePopoverPosition(open, triggerRef, menuRef, minWidth = 200, maxH = 320) {
   const [pos, setPos] = React.useState(null);
   React.useLayoutEffect(() => {
     if (!open) return;
@@ -45,10 +45,10 @@ function usePopoverPosition(open, triggerRef, menuRef) {
       const t = triggerRef.current?.getBoundingClientRect();
       if (!t) return;
       const vh = window.innerHeight, vw = window.innerWidth, gap = 6, margin = 8;
-      const menuH = Math.min(menuRef.current?.scrollHeight || 320, 320);
+      const menuH = Math.min(menuRef.current?.scrollHeight || maxH, maxH);
       const below = vh - t.bottom - margin, above = t.top - margin;
       const up = below < Math.min(menuH, 220) && above > below;
-      const width = Math.max(t.width, 200);
+      const width = Math.min(Math.max(t.width, minWidth), vw - margin * 2);
       const left = Math.min(Math.max(t.left, margin), vw - width - margin);
       setPos({
         left, width,
@@ -63,7 +63,7 @@ function usePopoverPosition(open, triggerRef, menuRef) {
     window.addEventListener("resize", raf);
     window.addEventListener("scroll", raf, true);
     return () => { window.removeEventListener("resize", raf); window.removeEventListener("scroll", raf, true); };
-  }, [open, triggerRef, menuRef]);
+  }, [open, triggerRef, menuRef, minWidth, maxH]);
   return open ? pos : null;
 }
 
@@ -205,9 +205,10 @@ function OptionList({ listId, items, active, setActive, isSelected, choose, mult
 }
 
 /* ── Contenedor: popover (desktop) o sheet (móvil) ───────────── */
-function Dropdown({ open, triggerRef, onClose, children, title, sheet }) {
+/** Popover anclado a un disparador (o sheet en móvil). Exportado para otros controles, como el calendario. */
+export function Dropdown({ open, triggerRef, onClose, children, title, sheet, minWidth, maxH, className }) {
   const menuRef = React.useRef(null);
-  const pos = usePopoverPosition(open && !sheet, triggerRef, menuRef);
+  const pos = usePopoverPosition(open && !sheet, triggerRef, menuRef, minWidth, maxH);
 
   React.useEffect(() => {
     if (!open || sheet) return;
@@ -223,7 +224,7 @@ function Dropdown({ open, triggerRef, onClose, children, title, sheet }) {
   if (sheet) {
     return createPortal(
       <div className="sheet-scrim sel-sheet-scrim" onPointerDown={(e) => e.target === e.currentTarget && onClose(true)}>
-        <div className="sheet sel-sheet" role="dialog" aria-modal="true" aria-label={title || "Elegir opción"}>
+        <div className={clsx("sheet sel-sheet", className)} role="dialog" aria-modal="true" aria-label={title || "Elegir opción"}>
           <div className="sheet-grab" aria-hidden="true" />
           {title && <div className="sheet-title">{title}</div>}
           {children}
@@ -235,7 +236,7 @@ function Dropdown({ open, triggerRef, onClose, children, title, sheet }) {
   return createPortal(
     <div
       ref={menuRef}
-      className={clsx("sel-pop", pos?.up && "up")}
+      className={clsx("sel-pop", pos?.up && "up", className)}
       style={pos ? { left: pos.left, width: pos.width, top: pos.top, bottom: pos.bottom, maxHeight: pos.maxHeight } : { visibility: "hidden", top: 0, left: 0 }}
     >
       {children}

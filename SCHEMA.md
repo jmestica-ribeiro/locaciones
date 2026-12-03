@@ -119,7 +119,8 @@ Materiales e insumos planificados por etapa para gestión de compras. Permite es
 |---|---|---|---|
 | `id` | uuid | NO (PK) | Identificador único |
 | `ID_Etapa` | text | NO | UUID de la etapa a la que pertenece (referencia a `Etapas.ID`) |
-| `nombre` | text | NO | Nombre del material o insumo (ej: `"Hormigón H30"`, `"Asfalto"`) |
+| `tipo` | text | NO | Tipo de recurso: `material` (default), `personal` o `maquina` |
+| `nombre` | text | NO | Nombre del recurso: material (`"Hormigón H30"`), puesto (`"Oficial"`) o equipo (`"Retroexcavadora"`) |
 | `unidad` | text | SÍ | Unidad de medida (`m³`, `tn`, `kg`, `u`, etc.) |
 | `cantidad` | numeric | SÍ | Cantidad planificada a adquirir |
 | `costo_unitario` | numeric | SÍ | Precio por unidad (en moneda local) |

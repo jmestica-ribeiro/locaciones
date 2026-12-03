@@ -8,6 +8,8 @@ import './styles/app.css';
 import './styles/motion.css';
 import { installExitAnimations } from './ui/motion.js';
 import { installTouchHelpers } from './ui/touch.js';
+import './styles/calendar.css';
+import './styles/tablero.css';
 import './styles/tablet.css';
 
 installExitAnimations();

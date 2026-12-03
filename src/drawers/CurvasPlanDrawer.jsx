@@ -454,26 +454,29 @@ export function CurvasPlanDrawer({ project, realCurve, onClose, onUpdate }) {
   const hasData = mergedData.length > 0;
 
   return (
-    <div className="scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="drawer">
-        <div className="drawer-head">
-          <div className="ch-icon" style={{ background: "rgba(91,159,212,0.15)", color: "#5b9fd4" }}>
-            <Icon name="chart" size={20} />
+    <div className="pb-scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="pb-modal cp-modal" role="dialog" aria-modal="true" aria-labelledby="cp-title">
+        <div className="pb-head">
+          <div className="pb-title">
+            <div className="ch-icon cp-icon">
+              <Icon name="chart" size={20} />
+            </div>
+            <div>
+              <h2 id="cp-title">Curvas planificadas</h2>
+              <p>{project.code}{project.location ? ` · ${project.location}` : ""}</p>
+            </div>
           </div>
-          <div>
-            <h2>Curvas planificadas</h2>
-            <p>{project.code} · {project.location}</p>
-          </div>
-          <button className="icon-btn ml-auto" onClick={onClose}>
+          <button className="btn btn-cream btn-sm icon-only ml-auto" onClick={onClose} aria-label="Cerrar">
             <Icon name="x" size={18} />
           </button>
         </div>
 
-        <div className="drawer-body">
+        <div className="pb-body cp-body">
+          <div className="cp-col-left">
           {/* Gráfico combinado */}
-          {hasData && (
+          {hasData ? (
             <div className="cp-chart-wrap">
-              <ResponsiveContainer width="100%" height={220}>
+              <ResponsiveContainer width="100%" height={280}>
                 <AreaChart data={mergedData} margin={{ top: 8, right: 12, left: -14, bottom: 0 }}>
                   <defs>
                     <linearGradient id="cpReal" x1="0" y1="0" x2="0" y2="1">
@@ -522,6 +525,11 @@ export function CurvasPlanDrawer({ project, realCurve, onClose, onUpdate }) {
                 </span>
               </div>
             </div>
+          ) : (
+            <div className="cp-chart-empty">
+              <Icon name="chart" size={26} className="o-25" />
+              <span>El gráfico aparece cuando haya avances cargados o una curva con puntos.</span>
+            </div>
           )}
 
           {/* Nueva curva */}
@@ -546,13 +554,17 @@ export function CurvasPlanDrawer({ project, realCurve, onClose, onUpdate }) {
               <Icon name="plus" size={15} /> Crear curva
             </button>
           </div>
+          </div>
+
+          <div className="cp-col-right">
+          <div className="cp-col-title">Curvas del proyecto{curvas.length ? ` · ${curvas.length}` : ""}</div>
 
           {/* Lista de curvas */}
           {loading ? (
-            <p style={{ color: "var(--on-cream-2)", fontSize: 13, textAlign: "center", padding: 24 }}>Cargando…</p>
+            <p className="empty-block text-muted text-callout">Cargando…</p>
           ) : curvas.length === 0 ? (
-            <p style={{ color: "var(--on-cream-2)", fontSize: 13, textAlign: "center", padding: 24 }}>
-              No hay curvas planificadas. Creá la primera arriba.
+            <p className="empty-block text-muted text-callout">
+              No hay curvas planificadas. Creá la primera con el formulario de la izquierda.
             </p>
           ) : (
             <div className="cp-curvas-list">
@@ -605,6 +617,7 @@ export function CurvasPlanDrawer({ project, realCurve, onClose, onUpdate }) {
               ))}
             </div>
           )}
+          </div>
         </div>
       </div>
 

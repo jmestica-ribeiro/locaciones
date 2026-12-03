@@ -1,6 +1,9 @@
 import React from 'react';
-import { useParams } from 'react-router-dom';
-import { useProjects, cappedContrib } from '../context/ProjectsContext.jsx';
+import { useParams, useNavigate } from 'react-router-dom';
+import { useProjects } from '../context/ProjectsContext.jsx';
+import { calcularTablero, fmtD } from '../tableroDatos.js';
+import { DateRangePicker } from '../ui/DatePicker.jsx';
+import { useToast } from '../ui/toastContext.js';
 import {
   ResponsiveContainer, BarChart, Bar as RBar, AreaChart, Area,
   LineChart, Line, PieChart, Pie, Cell, RadialBarChart, RadialBar,
@@ -12,6 +15,7 @@ import { CurvasPlanDrawer } from '../drawers/CurvasPlanDrawer.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { getCurvasByProyecto, getMotivosNPT, setMotivoNPT } from '../supabase.js';
 import { cacheGet, cacheSet } from '../db.js';
+import { fmtCorta } from '../ui/fechas.js';
 
 const NPT_COLORS = { gestionable: "#e7b13a", no_gestionable: "#8f8878", sin_clasificar: "#5b9fd4" };
 const NPT_LABELS = { gestionable: "Gestionable", no_gestionable: "No gestionable", sin_clasificar: "Sin clasificar" };
@@ -35,89 +39,24 @@ function ChartTip({ active, payload, label, unit }) {
   );
 }
 
-const fmtD = (s) => {
-  try {
-    const d = new Date(s + "T00:00:00");
-    if (isNaN(d.getTime())) return "";
-    return `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}`;
-  } catch { return ""; }
-};
-
-function computeFilteredData(avances, etapasRaw, palette) {
-  const seen = new Set();
-  const deduped = avances.filter((a) => { if (seen.has(a.id)) return false; seen.add(a.id); return true; });
-  const sorted = [...deduped].sort((a, b) => new Date(a.fecha_avance || a.created_at) - new Date(b.fecha_avance || b.created_at));
-
-  const etapas = (etapasRaw || []).map((e, j) => {
-    const done = deduped.filter((a) => a.nombre_etapa === e.nombre_etapa).reduce((s, a) => s + (Number(a.total_avance) || 0), 0);
-    return { id: e.ID, name: e.nombre_etapa || "", done, total: Number(e.total) || 0, unit: e.UM || "", tag: e.fase || "", color: palette[j % palette.length] };
-  });
-
-  const progress = Math.round(etapas.reduce((s, e, j) => {
-    if (!e.total) return s;
-    return s + Math.min(e.done / e.total, 1) * (Number(etapasRaw[j]?.incidencia) || 0);
-  }, 0));
-
-  const byDateCurve = {};
-  const acumEtapa = {};
-  sorted.forEach((a) => {
-    const date = a.fecha_avance || a.created_at?.slice(0, 10);
-    if (!date || isNaN(new Date(date + "T00:00:00").getTime())) return;
-    const etDB = (etapasRaw || []).find((e) => e.nombre_etapa === a.nombre_etapa);
-    if (!etDB || !Number(etDB.total)) return;
-    byDateCurve[date] = (byDateCurve[date] || 0) + cappedContrib(acumEtapa, a, etDB);
-  });
-  const curveEntries = Object.entries(byDateCurve).sort((a, b) => a[0].localeCompare(b[0]));
-  let acc = 0;
-  const curve = curveEntries.map(([d, v]) => { acc += v; return { d: fmtD(d), iso: d, real: Math.round(Math.min(acc, 100)) }; });
-
-  const byDateDaily = {};
-  sorted.forEach((a) => {
-    const date = a.fecha_avance || a.created_at?.slice(0, 10);
-    if (!date || !a.nombre_etapa) return;
-    const key = a.fase || a.nombre_etapa || "Sin fase";
-    if (!byDateDaily[date]) byDateDaily[date] = { d: fmtD(date) };
-    byDateDaily[date][key] = (byDateDaily[date][key] || 0) + (Number(a.total_avance) || 0);
-  });
-  const daily = Object.values(byDateDaily).slice(-10);
-
-  const velocity = curveEntries.map(([d, v]) => ({ d: fmtD(d), Velocidad: Math.round(v * 10) / 10 }));
-
-  const nptGrouped = {};
-  deduped.filter((a) => a.motivo_npt).forEach((a) => {
-    const k = a.motivo_npt;
-    if (!nptGrouped[k]) nptGrouped[k] = { horas: 0, ocurrencias: 0 };
-    nptGrouped[k].horas += Number(a.tiempo_npt) || 1;
-    nptGrouped[k].ocurrencias += 1;
-  });
-  const npt = Object.entries(nptGrouped).map(([motivo, v]) => ({ motivo, ...v })).sort((a, b) => b.horas - a.horas);
-
-  const allRecursos = deduped.flatMap((a) => a.Recursos || []);
-  const uniqueVehiculos = new Set(allRecursos.filter((r) => r.tipo_recurso === "vehiculo").map((r) => r.detalle_recurso));
-  const uniquePersonal  = new Set(allRecursos.filter((r) => r.tipo_recurso === "personal").map((r) => r.detalle_recurso));
-  const recGrouped = { vehiculo: uniqueVehiculos.size, personal: uniquePersonal.size };
-  const REC_COLORS = { vehiculo: "#e7b13a", personal: "#5b9fd4", material: "#74c074", Otro: "#a98bd6" };
-  const distrib = Object.entries(recGrouped).filter(([, v]) => v > 0).map(([name, value], i) => ({ name, value, color: REC_COLORS[name] || palette[i] }));
-  const rankMap = {};
-  allRecursos.forEach((r) => {
-    const key = r.detalle_recurso || "Sin nombre";
-    if (!rankMap[key]) rankMap[key] = { nombre: key, horas: 0, tipo: r.tipo_recurso || "Otro" };
-    rankMap[key].horas += Number(r.total_hs) || 0;
-  });
-  const recursosRanking = Object.values(rankMap).filter((r) => r.horas > 0).sort((a, b) => b.horas - a.horas).slice(0, 10);
-
-  const diasActivos = curveEntries.length;
-  const avgDailyPct = diasActivos > 0 ? acc / diasActivos : 0;
-  const diasRestantes = avgDailyPct > 0 ? Math.ceil((100 - Math.min(acc, 100)) / avgDailyPct) : null;
-
-  return {
-    curve, daily, velocity, npt, etapas, progress,
-    recursos: { distrib, recursosRanking, maquinas: recGrouped.vehiculo || 0, personas: recGrouped.personal || 0, materiales: recGrouped.material || 0 },
-    avgDailyPct: Math.round(avgDailyPct * 10) / 10,
-    diasRestantes,
-    etapasFin: etapas.filter((e) => e.total > 0 && e.done >= e.total).length,
-    etapasPlan: etapas.length,
-  };
+// Tooltip de "Aporte diario": % de obra por fase + cantidades reales con su unidad
+function ProduccionTip({ active, payload, label, faseColor }) {
+  if (!active || !payload?.length) return null;
+  const row = payload[0].payload;
+  const det = row._det || {};
+  return (
+    <div className="rc-tip">
+      <div className="t">{label}</div>
+      {payload.filter((p) => p.value > 0 || det[p.dataKey]?.length).map((p) => (
+        <div key={p.dataKey}>
+          <div className="r"><span className="d" style={{ background: faseColor(p.dataKey) }} />{p.dataKey}<b>{fmt(p.value)}%</b></div>
+          {(det[p.dataKey] || []).map((x, i) => (
+            <div className="r rc-sub" key={i}><span className="d" style={{ background: "transparent" }} />{x.etapa}<b>{fmt(x.cant)} {x.unidad}</b></div>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
 }
 
 // ── Certificación estimada (solo administradores) ─────────────────────────
@@ -214,16 +153,14 @@ export function ControlBoard() {
   const { pid } = useParams();
   const { projects, PALETTE } = useProjects();
   const { isAdmin } = useAuth();
+  const navigate = useNavigate();
+  const toast = useToast();
   const project = projects.find((p) => p.id === pid);
   const [showCurvas, setShowCurvas] = React.useState(false);
   const [curvasPlan, setCurvasPlan] = React.useState([]);
   const [tab, setTab] = React.useState("resumen");
   const [motivosNPT, setMotivosNPT] = React.useState([]); // [{ nombre, clasificacion }]
   const [savingMotivo, setSavingMotivo] = React.useState(null);
-
-  // Raw data para filtros
-  const [rawAvances, setRawAvances] = React.useState([]);
-  const [rawEtapas, setRawEtapas]   = React.useState([]);
 
   // Filtros
   const [filtersOpen, setFiltersOpen] = React.useState(false);
@@ -242,10 +179,6 @@ export function ControlBoard() {
         const cached = await cacheGet(`curvas_${pid}`);
         setCurvasPlan(cached || []);
       }
-      // Cargar avances y etapas crudos para filtros
-      const [av, et] = await Promise.all([cacheGet(`avance_${pid}`), cacheGet(`etapas_${pid}`)]);
-      if (av) setRawAvances(av);
-      if (et) setRawEtapas(et);
     }
     load();
   }, [pid]);
@@ -262,6 +195,7 @@ export function ControlBoard() {
 
   const clasificarMotivo = async (nombre, clasificacion) => {
     setSavingMotivo(nombre);
+    const anterior = motivosNPT;
     setMotivosNPT((prev) => {
       const existe = prev.some((r) => r.nombre === nombre);
       return existe
@@ -272,6 +206,8 @@ export function ControlBoard() {
       await setMotivoNPT(nombre, clasificacion);
     } catch (e) {
       console.error(e);
+      setMotivosNPT(anterior);
+      toast.error(`No se pudo guardar la clasificación de "${nombre}"`);
     } finally {
       setSavingMotivo(null);
     }
@@ -280,24 +216,27 @@ export function ControlBoard() {
   // Filtros activos
   const hasFilters = fechaDesde || fechaHasta || etapasActivas.size > 0;
 
-  // Calcular datos filtrados o usar los del contexto
-  const data = React.useMemo(() => {
-    if (!hasFilters || !rawAvances.length) return null;
-    let filtered = rawAvances;
-    if (fechaDesde) filtered = filtered.filter((a) => (a.fecha_avance || "") >= fechaDesde);
-    if (fechaHasta) filtered = filtered.filter((a) => (a.fecha_avance || "") <= fechaHasta);
-    if (etapasActivas.size > 0) filtered = filtered.filter((a) => etapasActivas.has(a.nombre_etapa));
-    return computeFilteredData(filtered, rawEtapas, PALETTE);
-  }, [hasFilters, rawAvances, rawEtapas, fechaDesde, fechaHasta, etapasActivas, PALETTE]);
+  // Un solo cálculo (tableroDatos.js) sobre los datos del proyecto, que el
+  // contexto mantiene al día; los filtros se aplican acá.
+  const raw = project?._raw;
+  const d = React.useMemo(() => {
+    if (!project) return null;
+    if (!raw) return project;
+    return calcularTablero(raw.etapas, raw.avances, {
+      colorDe: (j) => project.etapas[j]?.color || PALETTE[j % PALETTE.length],
+      desde: fechaDesde, hasta: fechaHasta, etapasSel: etapasActivas,
+    });
+  }, [project, raw, fechaDesde, fechaHasta, etapasActivas, PALETTE]);
 
-  if (!project) return null;
+  if (!project || !d) return null;
 
-  // Nombres de etapas únicos para el selector
-  const etapaNombres = Array.from(new Set(rawEtapas.map((e) => e.nombre_etapa).filter(Boolean)));
-  const activeCount = [fechaDesde, fechaHasta, etapasActivas.size > 0].filter(Boolean).length;
-
-  // Fuente de datos: filtrada o del proyecto
-  const d = data || project;
+  // Nombres de etapas para el filtro
+  const etapaNombres = Array.from(new Set((raw?.etapas || []).map((e) => e.nombre_etapa).filter(Boolean)));
+  const activeCount = [fechaDesde || fechaHasta, etapasActivas.size > 0].filter(Boolean).length;
+  const filtroFechas = !!(fechaDesde || fechaHasta);
+  const periodoTxt = fechaDesde && fechaHasta
+    ? (fechaDesde === fechaHasta ? `el ${fmtCorta(fechaDesde)}` : `del ${fmtCorta(fechaDesde)} al ${fmtCorta(fechaHasta)}`)
+    : fechaDesde ? `desde el ${fmtCorta(fechaDesde)}` : fechaHasta ? `hasta el ${fmtCorta(fechaHasta)}` : "";
 
   const toggleEtapa = (nombre) => {
     setEtapasActivas((prev) => {
@@ -309,16 +248,14 @@ export function ControlBoard() {
 
   const clearFilters = () => { setFechaDesde(""); setFechaHasta(""); setEtapasActivas(new Set()); };
 
-  const diasConCargaProyecto = new Set(
-    rawAvances.map((a) => a.fecha_avance || a.created_at?.slice(0, 10)).filter(Boolean)
-  );
+  const diasConCargaProyecto = d.diasConCarga || new Set();
 
   // Datos de gráficos
   const stageData = d.etapas
-    .filter((e) => e.total > 0)
+    .filter((e) => e.total > 0 && (!etapasActivas.size || etapasActivas.has(e.name)))
     .map((e) => {
       const pct = Math.round((e.done / e.total) * 100);
-      return { name: e.name.length > 22 ? e.name.slice(0, 20) + "…" : e.name, fullName: e.name, Ejecutado: pct, color: pct > 100 ? "#e2493b" : e.color, reprocesada: pct > 100, pct };
+      return { name: e.name.length > 22 ? e.name.slice(0, 20) + "…" : e.name, fullName: e.name, Ejecutado: pct, color: pct > 100 ? "#e2493b" : e.color, reprocesada: pct > 100, pct, periodo: e.donePeriodo, unit: e.unit };
     });
 
   const totalPct   = d.progress;
@@ -359,14 +296,11 @@ export function ControlBoard() {
       {filtersOpen && (
         <div className="board-filters">
           <div className="bf-row">
-            {/* Rango de fechas */}
+            {/* Período */}
             <div className="bf-group">
-              <label className="bf-label">Fecha desde</label>
-              <input type="date" className="select" value={fechaDesde} onChange={(e) => setFechaDesde(e.target.value)} />
-            </div>
-            <div className="bf-group">
-              <label className="bf-label">Fecha hasta</label>
-              <input type="date" className="select" value={fechaHasta} onChange={(e) => setFechaHasta(e.target.value)} />
+              <label className="bf-label">Período</label>
+              <DateRangePicker size="sm" from={fechaDesde} to={fechaHasta} marks={diasConCargaProyecto}
+                onChange={({ from, to }) => { setFechaDesde(from); setFechaHasta(to); }} />
             </div>
 
             {/* Etapas */}
@@ -397,22 +331,48 @@ export function ControlBoard() {
           {hasFilters && (
             <div className="bf-active-notice">
               <Icon name="filter" size={13} />
-              Mostrando datos filtrados ·
-              {fechaDesde && <span> Desde {fechaDesde}</span>}
-              {fechaHasta && <span> hasta {fechaHasta}</span>}
-              {etapasActivas.size > 0 && <span> · {etapasActivas.size} etapa{etapasActivas.size !== 1 ? "s" : ""}</span>}
+              Filtrando {[periodoTxt, etapasActivas.size > 0 && `${etapasActivas.size} etapa${etapasActivas.size !== 1 ? "s" : ""}`].filter(Boolean).join(" · ")}.
+              El avance total de obra no cambia con los filtros: se muestra aparte lo del filtro.
             </div>
           )}
         </div>
       )}
 
       <div className="board-grid">
+        {(tab === "resumen" || tab === "etapas") && (d.etapasSinTotal > 0 || (d.sumIncidencias > 0 && Math.abs(d.sumIncidencias - 100) > 0.05)) && (
+          <div className="board-alerts col-12" role="status">
+            {d.etapasSinTotal > 0 && (
+              <div className="board-alert">
+                <Icon name="alert" size={16} />
+                <div>
+                  <b>{d.etapasSinTotal === d.etapasPlan ? "Ninguna etapa tiene cantidad total cargada." : `${d.etapasSinTotal} de ${d.etapasPlan} etapas no tienen cantidad total cargada.`}</b>
+                  <span> No suman al avance, al pronóstico ni a la certificación hasta que se cargue su cantidad.</span>
+                </div>
+                {isAdmin && (
+                  <button className="btn btn-cream btn-sm" onClick={() => navigate(`/proyectos/${encodeURIComponent(pid)}/config`)}>
+                    <Icon name="settings" size={14} /> Completar cantidades
+                  </button>
+                )}
+              </div>
+            )}
+            {d.sumIncidencias > 0 && Math.abs(d.sumIncidencias - 100) > 0.05 && (
+              <div className="board-alert">
+                <Icon name="alert" size={16} />
+                <div>
+                  <b>Las incidencias de las etapas suman {d.sumIncidencias.toLocaleString("es-AR")}%.</b>
+                  <span> {d.sumIncidencias > 100 ? "El avance se muestra con tope en 100%." : "La obra no va a poder llegar al 100%."} Revisalas en Configuración del proyecto.</span>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
         {/* ── Tab: Resumen ── */}
         {tab === "resumen" && <>
         <section className="card col-4">
           <div className="card-head">
             <div className="ch-icon"><Icon name="gauge" size={20} /></div>
-            <div><h2>Avance total</h2><div className="ch-sub">% de obra ejecutada{hasFilters ? " · filtrado" : ""}</div></div>
+            <div><h2>Avance total de obra</h2><div className="ch-sub">Ponderado por incidencia{hasFilters ? " · sin filtros" : ""}</div></div>
           </div>
           <div className="chart-box gauge-wrap" style={{ height: 220 }}>
             <ResponsiveContainer width="100%" height="100%">
@@ -430,6 +390,12 @@ export function ControlBoard() {
             <span><b className="gs-plan">{d.etapasPlan}</b> planificadas</span>
             <span><b className="gs-fin">{d.etapasFin}</b> finalizadas</span>
           </div>
+          {hasFilters && (
+            <div className="gauge-filtro">
+              {filtroFechas && <span><b>+{(d.avancePeriodo ?? 0).toLocaleString("es-AR")}%</b> de obra {periodoTxt}</span>}
+              {d.avanceSeleccion != null && <span><b>{d.avanceSeleccion.toLocaleString("es-AR")}%</b> completas las etapas elegidas</span>}
+            </div>
+          )}
         </section>
 
         {(() => {
@@ -449,7 +415,7 @@ export function ControlBoard() {
             <section className="card col-8">
               <div className="card-head">
                 <div className="ch-icon"><Icon name="chart" size={20} /></div>
-                <div><h2>Curva de avance</h2><div className="ch-sub">Acumulado real vs. planificado</div></div>
+                <div><h2>Curva de avance</h2><div className="ch-sub">Acumulado real vs. planificado · % de obra{etapasActivas.size ? " · solo etapas elegidas" : ""}</div></div>
                 <div className="ch-right">
                   {curvasPlan.map((c, i) => (
                     <span key={c.id} className="pill pill-dim pill-sm">
@@ -535,6 +501,7 @@ export function ControlBoard() {
                     <div className="rc-tip">
                       <div className="t">{d.fullName}</div>
                       <div className="r"><span className="d" style={{ background: d.color }} />Ejecutado<b>{d.pct}%</b></div>
+                      {filtroFechas && <div className="r"><span className="d" style={{ background: "transparent" }} />En el período<b>{fmt(d.periodo)} {d.unit}</b></div>}
                       {d.reprocesada && <div className="r" style={{ color: "#e2493b" }}>⚠ Reprocesada (+{d.pct - 100}%)</div>}
                     </div>
                   );
@@ -554,7 +521,7 @@ export function ControlBoard() {
             <div className="ch-icon"><Icon name="gauge" size={20} /></div>
             <div>
               <h2>Velocidad de avance</h2>
-              <div className="ch-sub">% ejecutado por día · promedio {d.avgDailyPct}%/día</div>
+              <div className="ch-sub">% de obra aportado en cada día con carga · promedio {(d.promedioPorCarga ?? 0).toLocaleString("es-AR")}% por día con carga</div>
             </div>
           </div>
           <div className="chart-box" style={{ height: 220 }}>
@@ -572,9 +539,9 @@ export function ControlBoard() {
                   <XAxis dataKey="d" tick={AXIS} axisLine={false} tickLine={false} />
                   <YAxis tick={AXIS} axisLine={false} tickLine={false} width={38} unit="%" />
                   <Tooltip content={<ChartTip unit="%" />} />
-                  {d.avgDailyPct > 0 && (
-                    <ReferenceLine y={d.avgDailyPct} stroke="rgba(231,177,58,0.5)" strokeDasharray="4 3"
-                      label={{ value: `Prom. ${d.avgDailyPct}%`, position: "insideTopRight", fontSize: 11, fill: "var(--gold-2)" }} />
+                  {d.promedioPorCarga > 0 && (
+                    <ReferenceLine y={d.promedioPorCarga} stroke="rgba(231,177,58,0.5)" strokeDasharray="4 3"
+                      label={{ value: `Prom. ${d.promedioPorCarga}%`, position: "insideTopRight", fontSize: 11, fill: "var(--gold-2)" }} />
                   )}
                   <Line type="monotone" dataKey="Velocidad" stroke="url(#velColor)" strokeWidth={2.5} dot={{ r: 4, fill: "#5b9fd4", strokeWidth: 0 }} activeDot={{ r: 5 }} />
                 </LineChart>
@@ -587,35 +554,36 @@ export function ControlBoard() {
           <div className="card-head">
             <div className="ch-icon"><Icon name="target" size={20} /></div>
             <div>
-              <h2>Forecast de finalización</h2>
+              <h2>Pronóstico de finalización</h2>
               <div className="ch-sub">
-                {d.diasRestantes != null
-                  ? d.diasRestantes === 0 ? "Obra completada"
-                  : `~${d.diasRestantes} días restantes al ritmo actual`
-                  : "Sin datos suficientes para proyectar"}
+                {d.diasRestantes == null
+                  ? "Sin avances suficientes para proyectar"
+                  : d.diasRestantes === 0
+                    ? "Obra completada"
+                    : <>Fin estimado <b className="fc-fecha">{fmtCorta(d.fechaFin)}</b> · ~{d.diasRestantes} días corridos al ritmo de {(d.ritmoDiario ?? 0).toLocaleString("es-AR")}% por día</>}
               </div>
             </div>
           </div>
           <div className="card-pad-b">
-            {d.etapas.filter((e) => e.total > 0).map((e) => {
-              const pct = Math.min(100, e.total > 0 ? Math.round((e.done / e.total) * 100) : 0);
-              const restante = Math.max(0, e.total - e.done);
-              const diasEtapa = d.avgDailyPct > 0 && e.total > 0 ? Math.ceil((restante / e.total) * (100 / d.avgDailyPct)) : null;
+            {d.etapas.filter((e) => e.total > 0 && (!etapasActivas.size || etapasActivas.has(e.name))).map((e) => {
+              const pct = Math.min(100, Math.round((e.done / e.total) * 100));
+              const eta = e.eta || {};
               return (
                 <div key={e.id} className="forecast-row">
-                  <div className="forecast-name" style={{ color: e.color }}>{e.name.length > 28 ? e.name.slice(0, 26) + "…" : e.name}</div>
+                  <div className="forecast-name" style={{ color: e.color }} title={e.name}>{e.name.length > 28 ? e.name.slice(0, 26) + "…" : e.name}</div>
                   <div className="forecast-bar-wrap">
                     <div className="forecast-bar-track"><div className="forecast-bar-fill" style={{ width: pct + "%", background: e.color }} /></div>
                     <span className="forecast-pct" style={{ color: e.color }}>{pct}%</span>
                   </div>
                   <div className="forecast-eta">
-                    {pct >= 100 ? <span style={{ color: "var(--green)" }}>✓ Completa</span>
-                      : diasEtapa != null ? <span>~{diasEtapa}d</span>
-                      : <span className="text-muted">—</span>}
+                    {eta.estado === "completa" ? <span className="fc-ok">✓ Completa</span>
+                      : eta.estado === "proyectada" ? <span title={`~${eta.dias} días corridos a su ritmo actual`}>{fmtCorta(eta.fecha)}</span>
+                      : <span className="text-muted">Sin avances</span>}
                   </div>
                 </div>
               );
             })}
+            <p className="fc-nota">Cada etapa se proyecta con su propio ritmo (cantidad ejecutada por día corrido desde su primer avance).</p>
           </div>
         </section>
         </>}
@@ -687,13 +655,13 @@ export function ControlBoard() {
         {/* ── Tab: Producción ── */}
         {tab === "produccion" && <>
         {(() => {
-          const faseKeys = Array.from(new Set(d.daily.flatMap((item) => Object.keys(item).filter((k) => k !== "d"))));
+          const faseKeys = Array.from(new Set(d.daily.flatMap((item) => Object.keys(item).filter((k) => k !== "d" && k !== "iso" && k !== "_det"))));
           const faseColor = (key) => { const et = d.etapas.find((e) => e.tag === key || e.name === key); return et?.color || PALETTE[faseKeys.indexOf(key) % PALETTE.length]; };
           return (
             <section className="card col-12">
               <div className="card-head">
                 <div className="ch-icon"><Icon name="report" size={20} /></div>
-                <div><h2>Producción diaria por parte</h2><div className="ch-sub">Últimos 10 días · por fase{hasFilters ? " · filtrado" : ""}</div></div>
+                <div><h2>Aporte diario al avance</h2><div className="ch-sub">% de obra aportado por fase · últimos 10 días con carga{hasFilters ? " · filtrado" : ""}</div></div>
                 {faseKeys.length > 0 && (
                   <div className="ch-right gap-14">
                     {faseKeys.map((k) => <span className="legend-item text-caption" key={k}><span className="sw" style={{ background: faseColor(k) }} /><span className="ll">{k}</span></span>)}
@@ -708,8 +676,8 @@ export function ControlBoard() {
                     <BarChart data={d.daily} margin={{ top: 4, right: 12, left: -10, bottom: 0 }} barCategoryGap="28%">
                       <CartesianGrid stroke={GRID} vertical={false} />
                       <XAxis dataKey="d" tick={AXIS} axisLine={false} tickLine={false} />
-                      <YAxis tick={AXIS} axisLine={false} tickLine={false} width={42} />
-                      <Tooltip content={<ChartTip />} cursor={{ fill: "rgba(255,255,255,0.04)" }} />
+                      <YAxis tick={AXIS} axisLine={false} tickLine={false} width={42} unit="%" />
+                      <Tooltip content={<ProduccionTip faseColor={faseColor} />} cursor={{ fill: "rgba(255,255,255,0.04)" }} />
                       {faseKeys.map((k, i) => <RBar key={k} dataKey={k} stackId="a" fill={faseColor(k)} radius={i === faseKeys.length - 1 ? [5, 5, 0, 0] : undefined} />)}
                     </BarChart>
                   </ResponsiveContainer>
@@ -738,7 +706,7 @@ export function ControlBoard() {
                 <div className="npt-kpi"><div className="npt-kpi-val"><AnimatedNumber value={totalHs} /></div><div className="npt-kpi-lbl"><Icon name="clock" size={13} /> Total horas NPT</div></div>
                 <div className="npt-kpi"><div className="npt-kpi-val"><AnimatedNumber value={d.npt.length} /></div><div className="npt-kpi-lbl"><Icon name="alert" size={13} /> Factores distintos</div></div>
                 <div className="npt-kpi"><div className="npt-kpi-val" style={{ fontSize: peor?.motivo?.length > 14 ? 18 : 24 }}>{peor ? peor.motivo : "—"}</div><div className="npt-kpi-lbl"><Icon name="target" size={13} /> Factor más impactante · {peor ? peor.horas + " hs" : ""}</div></div>
-                <div className="npt-kpi"><div className="npt-kpi-val" style={{ color: totalHs > 0 ? "#e2493b" : "var(--ink)" }}>{d.progress > 0 ? Math.round((totalHs / d.progress) * 10) / 10 : 0}</div><div className="npt-kpi-lbl"><Icon name="gauge" size={13} /> hs NPT / % avance</div></div>
+                <div className="npt-kpi"><div className="npt-kpi-val" style={{ color: totalHs > 0 ? "#e2493b" : "var(--ink)" }}>{d.diasConCargaPeriodo > 0 ? (Math.round((totalHs / d.diasConCargaPeriodo) * 10) / 10).toLocaleString("es-AR") : 0}</div><div className="npt-kpi-lbl"><Icon name="gauge" size={13} /> hs NPT por día con carga</div></div>
               </div>
 
               <section className="card col-12">
@@ -746,6 +714,12 @@ export function ControlBoard() {
                   <div className="ch-icon ch-icon-alert"><Icon name="alert" size={20} /></div>
                   <div><h2>Análisis de NPT</h2><div className="ch-sub">Tiempo no productivo · {totalHs} hs totales{hasFilters ? " · filtrado" : ""}</div></div>
                 </div>
+                {d.nptSinHoras > 0 && (
+                  <div className="npt-sin-horas">
+                    <Icon name="alert" size={13} />
+                    {d.nptSinHoras} registro{d.nptSinHoras !== 1 ? "s" : ""} de NPT sin horas cargadas: se cuentan como ocurrencia pero no suman horas.
+                  </div>
+                )}
                 <div className="chart-box" style={{ height: 220 }}>
                   {nptClasificado.length === 0 ? (
                     <div className="chart-empty">Sin registros de NPT{hasFilters ? " en el filtro" : ""}.</div>

@@ -632,3 +632,29 @@ img { max-width: 100%; }
 .foot-lbl { font-size: var(--text-caption); font-weight: 600; color: var(--on-cream-2); }
 .foot-total { font-weight: 700; font-size: 15px; color: var(--gold-deep); }
 .bar-scale { display: flex; justify-content: space-between; margin-top: 6px; font-size: var(--text-caption); color: var(--ink-3); }
+
+/* ── Recursos por etapa: materiales, personal y máquinas ── */
+.add-recurso { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+.ch-right .add-recurso, .panel-foot .add-recurso { justify-content: flex-end; }
+.tipo-picker { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border: 1.5px solid var(--line-cream); background: rgba(42,38,32,0.04); padding: 3px; gap: 3px; }
+.tipo-opt {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  min-height: var(--control-h); padding: 0 10px; border: none; background: transparent; cursor: pointer;
+  font: 600 13px/1 var(--font-ui); color: var(--on-cream-2);
+  transition: background-color var(--dur-2) var(--ease-out), color var(--dur-2), box-shadow var(--dur-2);
+}
+.tipo-opt:hover { color: var(--on-cream); background: rgba(42,38,32,0.06); }
+.tipo-opt.on { background: var(--gold); color: #211f1a; box-shadow: var(--elev-1); }
+.tipo-opt:focus-visible { outline: 2px solid var(--gold-deep); outline-offset: 1px; }
+.ins-group-lbl { display: inline-flex; align-items: center; gap: 8px; font-family: var(--font-display); font-weight: 700; font-size: var(--text-caption); letter-spacing: 0.06em; text-transform: uppercase; }
+.count-pill { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; font-size: var(--text-micro); background: rgba(231,177,58,0.18); color: var(--gold-2); letter-spacing: 0; }
+.ins-table tr.ins-group td { background: rgba(255,255,255,0.035); color: var(--ink-2); padding-top: 10px; padding-bottom: 10px; font-weight: 700; }
+.ins-table tr.ins-group + tr td { border-top: none; }
+.ins-panel-group { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 20px 8px; color: var(--on-cream-2); border-top: 1px solid var(--line-cream); background: rgba(42,38,32,0.03); }
+.ins-panel-group:first-child { border-top: none; }
+.ins-panel-group .count-pill { color: var(--gold-deep); }
+@media (hover: hover) { .ins-panel-row:hover { background: rgba(42,38,32,0.04); } }
+@media (max-width: 479px) {
+  .tipo-opt { flex-direction: column; gap: 3px; font-size: 12px; padding: 6px 4px; }
+  .add-recurso .btn { flex: 1 1 auto; justify-content: center; }
+}

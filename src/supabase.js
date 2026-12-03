@@ -143,7 +143,13 @@ export async function upsertInsumo(insumo) {
     .from("InsumosPlanificados")
     .upsert(insumo)
     .select();
-  if (error) throw error;
+  if (error) {
+    // Base sin la columna `tipo` (falta la migración 20261203120000_insumos_tipo)
+    if (/tipo/.test(error.message || "") && /column|schema cache/i.test(error.message || "")) {
+      throw new Error("Falta actualizar la base de datos para guardar el tipo (material, personal o máquina). Avisale a un administrador.");
+    }
+    throw error;
+  }
   return data[0];
 }
 

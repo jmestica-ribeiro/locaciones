@@ -8,7 +8,7 @@
 :root { --dur-4: 480ms; --ease-in: cubic-bezier(0.4, 0, 1, 1); --stagger: 45ms; }
 
 /* ── 1. Cambio de pantalla ─────────────────────────────────────── */
-.route-view { animation: route-in var(--dur-3) var(--ease-out) both; }
+.route-view { animation: route-in var(--dur-3) var(--ease-out) backwards; }
 @keyframes route-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 /* La vista ya entra con la ruta: evitar doble animación */
 .route-view > .fade-in { animation: none; }
@@ -16,7 +16,7 @@
 /* ── 2. Entradas escalonadas (tarjetas, KPIs, filas) ───────────── */
 :where(.dash-kpis, .proj-grid, .board-grid, .etd-kpis, .etd-kpi-grid, .hf-sum-kpis, .npt-kpis, .cert-kpis, .mail-items, .grid-2, .mail-grid) > *,
 :where(.tbl, .rec-table, .cert-table) tbody > tr {
-  animation: rise var(--dur-3) var(--ease-out) both;
+  animation: rise var(--dur-3) var(--ease-out) backwards;
 }
 :where(.tbl, .rec-table, .cert-table) tbody > tr { animation-name: row-in; }
 @keyframes rise { from { opacity: 0; transform: translateY(10px) scale(0.985); } to { opacity: 1; transform: none; } }
@@ -40,7 +40,7 @@
 /* ── 3. Barras de progreso: crecen al aparecer y al cambiar ────── */
 .bar-fill, .forecast-bar-fill, .tw-prog-fill, .cert-bar span {
   transform-origin: left center;
-  animation: grow-x var(--dur-4) var(--ease-out) both;
+  animation: grow-x var(--dur-4) var(--ease-out) backwards;
   animation-delay: 120ms;
   transition: width var(--dur-4) var(--ease-out), background-color var(--dur-2);
 }
@@ -81,12 +81,12 @@
 
 /* ── 5. Paneles que se abren dentro de la vista ────────────────── */
 .board-filters, .hf-panel-grid, .usr-alert, .cert-warn, .bf-active-notice {
-  animation: unfold var(--dur-3) var(--ease-out) both;
+  animation: unfold var(--dur-3) var(--ease-out) backwards;
 }
 @keyframes unfold { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
 
 /* Imágenes y fotos: aparecen sin "parpadeo" */
-img { animation: fadein var(--dur-3) ease both; }
+img { animation: fadein var(--dur-3) ease backwards; }
 
 /* Números animados: ancho estable mientras cuentan */
 .num-anim { font-variant-numeric: tabular-nums; }
@@ -103,7 +103,7 @@ img { animation: fadein var(--dur-3) ease both; }
 .is-leaving > .drawer { animation: drawer-out 240ms var(--ease-in) both !important; }
 @keyframes drawer-out { from { transform: none; } to { transform: translateX(48px); } }
 
-.is-leaving > :is(.pb-modal, .rec-modal, .export-modal, .rec-confirm) {
+.is-leaving > :is(.pb-modal, .rec-modal, .export-modal, .rec-confirm, .ins-panel) {
   animation: modal-out 200ms var(--ease-in) both !important;
 }
 @keyframes modal-out { from { transform: none; } to { transform: translateY(12px) scale(0.97); } }
@@ -115,7 +115,7 @@ img { animation: fadein var(--dur-3) ease both; }
 
 /* En celular, drawers y modales son hojas: salen hacia abajo */
 @media (max-width: 767px) {
-  .is-leaving > :is(.drawer, .pb-modal, .rec-modal, .export-modal, .rec-confirm) {
+  .is-leaving > :is(.drawer, .pb-modal, .rec-modal, .export-modal, .rec-confirm, .ins-panel) {
     animation: sheet-out 240ms var(--ease-in) both !important;
   }
 }

@@ -103,3 +103,50 @@
   }
   .scrim, .pb-scrim, .sheet-scrim { justify-content: center; }
 }
+
+/* ── Curvas planificadas (popup de dos columnas) ───────────────── */
+.pb-modal.cp-modal { width: min(1180px, 100%); height: min(860px, calc(100dvh - 48px)); }
+.cp-icon { background: rgba(91,159,212,0.15); color: #5b9fd4; }
+.cp-body {
+  display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  gap: 24px; align-items: start; padding: 20px 24px;
+}
+.cp-col-left { position: sticky; top: 0; display: flex; flex-direction: column; }
+.cp-col-left .cp-chart-wrap { margin-bottom: 16px; }
+.cp-col-left .cp-new-curva { margin-bottom: 0; }
+.cp-col-right { min-width: 0; }
+.cp-col-title {
+  font-size: var(--text-micro); font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase;
+  color: var(--on-cream-2); margin: 2px 0 10px;
+}
+.cp-chart-empty {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
+  min-height: 220px; margin-bottom: 16px; padding: 24px; text-align: center;
+  background: var(--surface); color: var(--ink-3); font-size: var(--text-callout);
+}
+/* Tablet en horizontal y pantallas bajas: algo más compacto */
+@media (max-width: 1100px) {
+  .cp-body { gap: 18px; padding: 16px 18px; }
+}
+@media (min-width: 768px) and (max-height: 760px) {
+  .pb-modal.cp-modal { height: calc(100dvh - 20px); }
+}
+/* Tablet en vertical y celular: una columna, hoja desde abajo */
+@media (max-width: 899px) {
+  .pb-modal.cp-modal { height: auto; }
+  .cp-body { grid-template-columns: minmax(0, 1fr); }
+  .cp-col-left { position: static; }
+}
+
+/* ── Panel de recursos por etapa (Configuración del proyecto) ──── */
+.ins-panel { max-height: min(90vh, calc(100dvh - 24px)); }
+.ins-panel .panel-foot { flex-wrap: wrap; flex-shrink: 0; }
+@media (max-width: 767px) {
+  .pb-scrim > .ins-panel {
+    width: 100%; max-height: calc(100dvh - var(--safe-top) - 24px);
+    border-radius: var(--radius-4) var(--radius-4) 0 0;
+    animation: sheet-in var(--dur-3) var(--ease-out);
+  }
+  .ins-panel .panel-foot { padding-bottom: calc(12px + var(--safe-bottom)); }
+  .ins-panel .panel-foot .add-recurso { width: 100%; }
+}

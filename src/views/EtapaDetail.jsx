@@ -2,6 +2,9 @@ import React from 'react';
 import { useParams } from 'react-router-dom';
 import { Icon, Bar, clsx, fmt } from '../components.jsx';
 import { Select } from '../ui/Select.jsx';
+import { useToast } from '../ui/toastContext.js';
+import { TIPOS_INSUMO, tipoDe, insumoVacio, agruparPorTipo } from '../insumoTipos.js';
+import { TipoInsumoPicker, AgregarRecursoBtns } from '../ui/InsumoTipo.jsx';
 import { useProjects } from '../context/ProjectsContext.jsx';
 import { getAvanceByProyecto, getInsumosByEtapa, upsertInsumo, deleteInsumo } from '../supabase.js';
 import { cacheGet, cacheSet } from '../db.js';
@@ -50,12 +53,9 @@ function ChartTip({ active, payload, label, unit }) {
   );
 }
 
-const INSUMO_EMPTY = { nombre: "", unidad: "", cantidad: "", costo_unitario: "", observaciones: "" };
-
-const UMS_INSUMO = ["m³", "m²", "ml", "tn", "kg", "lt", "u", "gl", "m", "bolsa", "rollo", "juego"];
-
 function InsumoModal({ insumo, onClose, onSave, saving }) {
-  const [form, setForm] = React.useState(insumo || INSUMO_EMPTY);
+  const [form, setForm] = React.useState(() => ({ ...insumoVacio(), ...insumo, tipo: tipoDe(insumo) }));
+  const cfg = TIPOS_INSUMO[form.tipo];
   const f = (k) => (e) => setForm((p) => ({ ...p, [k]: e.target.value }));
   const total = form.cantidad && form.costo_unitario
     ? (Number(form.cantidad) * Number(form.costo_unitario)).toLocaleString("es-AR", { style: "currency", currency: "ARS", maximumFractionDigits: 0 })
@@ -66,22 +66,28 @@ function InsumoModal({ insumo, onClose, onSave, saving }) {
       onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="rec-modal w-md">
         <div className="rec-modal-head">
-          <h2>{insumo?.id ? "Editar insumo" : "Agregar insumo"}</h2>
+          <h2>{insumo?.id ? `Editar ${cfg.label.toLowerCase()}` : `Agregar ${cfg.label.toLowerCase()}`}</h2>
           <button className="icon-btn" onClick={onClose}><Icon name="x" size={18} /></button>
         </div>
         <div className="rec-modal-body stack-4">
           <div className="field">
-            <label>Material / Insumo <span className="req">*</span></label>
-            <input className="input" placeholder="ej: Hormigón H30, Asfalto, Caños Ø300…" value={form.nombre} onChange={f("nombre")} />
+            <label>Tipo</label>
+            <TipoInsumoPicker value={form.tipo} onChange={(tipo) => setForm((p) => ({
+              ...p, tipo, unidad: TIPOS_INSUMO[tipo].unidades.includes(p.unidad) ? p.unidad : "",
+            }))} />
+          </div>
+          <div className="field">
+            <label>{cfg.nombreLabel} <span className="req">*</span></label>
+            <input className="input" placeholder={cfg.placeholder} value={form.nombre} onChange={f("nombre")} />
           </div>
           <div className="field-row">
             <div className="field">
               <label>Unidad</label>
               <Select allowEmpty placeholder="Seleccionar…" aria-label="Unidad" value={form.unidad}
-                onChange={(v) => setForm((p) => ({ ...p, unidad: v }))} options={UMS_INSUMO} />
+                onChange={(v) => setForm((p) => ({ ...p, unidad: v }))} options={cfg.unidades} />
             </div>
             <div className="field">
-              <label>Cantidad planificada</label>
+              <label>{cfg.cantidadLabel}</label>
               <input className="input" type="number" min="0" placeholder="0" value={form.cantidad} onChange={f("cantidad")} />
             </div>
           </div>
@@ -96,7 +102,7 @@ function InsumoModal({ insumo, onClose, onSave, saving }) {
           )}
           <div className="field">
             <label>Observaciones</label>
-            <textarea className="input resize-v" rows={2} placeholder="Notas, especificaciones, proveedor sugerido…" value={form.observaciones} onChange={f("observaciones")} />
+            <textarea className="input resize-v" rows={2} placeholder={cfg.obsPlaceholder} value={form.observaciones} onChange={f("observaciones")} />
           </div>
         </div>
         <div className="rec-modal-foot">
@@ -110,7 +116,13 @@ function InsumoModal({ insumo, onClose, onSave, saving }) {
   );
 }
 
+function resumenTipos(insumos) {
+  if (!insumos.length) return "Materiales, personal y máquinas";
+  return agruparPorTipo(insumos).map((g) => `${g.items.length} ${g.items.length === 1 ? g.cfg.label.toLowerCase() : g.cfg.plural.toLowerCase()}`).join(" · ");
+}
+
 function PlanInsumos({ etapaId, etapaColor }) {
+  const toast = useToast();
   const [insumos, setInsumos] = React.useState([]);
   const [loading, setLoading] = React.useState(true);
   const [modal, setModal] = React.useState(null); // null | insumo object (con o sin id)
@@ -131,6 +143,7 @@ function PlanInsumos({ etapaId, etapaColor }) {
       const payload = {
         ...(form.id ? { id: form.id } : {}),
         ID_Etapa: etapaId,
+        tipo: form.tipo || "material",
         nombre: form.nombre.trim(),
         unidad: form.unidad,
         cantidad: form.cantidad ? Number(form.cantidad) : null,
@@ -142,7 +155,7 @@ function PlanInsumos({ etapaId, etapaColor }) {
         form.id ? prev.map((i) => i.id === form.id ? saved : i) : [...prev, saved]
       );
       setModal(null);
-    } catch (e) { console.error(e); }
+    } catch (e) { console.error(e); toast.error(e.message || "No se pudo guardar"); }
     setSaving(false);
   };
 
@@ -150,7 +163,7 @@ function PlanInsumos({ etapaId, etapaColor }) {
     try {
       await deleteInsumo(id);
       setInsumos((prev) => prev.filter((i) => i.id !== id));
-    } catch (e) { console.error(e); }
+    } catch (e) { console.error(e); toast.error(e.message || "No se pudo eliminar"); }
     setConfirmDel(null);
   };
 
@@ -166,16 +179,16 @@ function PlanInsumos({ etapaId, etapaColor }) {
         <div className="card-head">
           <div className="ch-icon" style={{ background: color + "22", color }}><Icon name="box" size={20} /></div>
           <div>
-            <h2>Planificación de insumos</h2>
+            <h2>Planificación de recursos</h2>
             <div className="ch-sub">
-              {loading ? "Cargando…" : `${insumos.length} insumo${insumos.length !== 1 ? "s" : ""}${totalCosto > 0 ? ` · Total est. ${totalCosto.toLocaleString("es-AR", { style: "currency", currency: "ARS", maximumFractionDigits: 0 })}` : ""}`}
+              {loading ? "Cargando…" : `${resumenTipos(insumos)}${totalCosto > 0 ? ` · Total est. ${totalCosto.toLocaleString("es-AR", { style: "currency", currency: "ARS", maximumFractionDigits: 0 })}` : ""}`}
             </div>
           </div>
-          <div className="ch-right">
-            <button className="btn btn-gold btn-sm" onClick={() => setModal(INSUMO_EMPTY)}>
-              <Icon name="plus" size={14} /> Agregar
-            </button>
-          </div>
+          {insumos.length > 0 && (
+            <div className="ch-right">
+              <AgregarRecursoBtns onAdd={setModal} />
+            </div>
+          )}
         </div>
 
         {loading ? (
@@ -185,17 +198,16 @@ function PlanInsumos({ etapaId, etapaColor }) {
         ) : insumos.length === 0 ? (
           <div className="ins-empty">
             <Icon name="box" size={28} className="o-25 mb-2" />
-            <div>No hay insumos planificados para esta etapa.</div>
-            <button className="btn btn-gold btn-sm mt-3" onClick={() => setModal(INSUMO_EMPTY)}>
-              <Icon name="plus" size={14} /> Agregar insumo
-            </button>
+            <div>No hay recursos planificados para esta etapa.</div>
+            <div className="text-caption">Agregá los materiales, el personal y las máquinas que necesita.</div>
+            <AgregarRecursoBtns onAdd={setModal} className="mt-3" />
           </div>
         ) : (
           <div className="ins-table-wrap">
             <table className="ins-table">
               <thead>
                 <tr>
-                  <th>Insumo</th>
+                  <th>Recurso</th>
                   <th className="num">Cantidad</th>
                   <th>Unidad</th>
                   <th className="num">Costo unit.</th>
@@ -205,7 +217,15 @@ function PlanInsumos({ etapaId, etapaColor }) {
                 </tr>
               </thead>
               <tbody>
-                {insumos.map((ins) => {
+                {agruparPorTipo(insumos).map((g) => (<React.Fragment key={g.tipo}>
+                  <tr className="ins-group">
+                    <td colSpan={4}>
+                      <span className="ins-group-lbl"><Icon name={g.cfg.icon} size={15} /> {g.cfg.plural}<span className="count-pill">{g.items.length}</span></span>
+                    </td>
+                    <td className="num">{g.subtotal > 0 ? `$${g.subtotal.toLocaleString("es-AR", { maximumFractionDigits: 0 })}` : ""}</td>
+                    <td colSpan={2} />
+                  </tr>
+                  {g.items.map((ins) => {
                   const total = ins.cantidad && ins.costo_unitario ? ins.cantidad * ins.costo_unitario : null;
                   return (
                     <tr key={ins.id}>
@@ -218,12 +238,13 @@ function PlanInsumos({ etapaId, etapaColor }) {
                       </td>
                       <td className="ins-obs">{ins.observaciones || <span className="text-muted">—</span>}</td>
                       <td className="rec-actions">
-                        <button className="icon-btn" onClick={() => setModal(ins)} title="Editar"><Icon name="edit" size={14} /></button>
-                        <button className="icon-btn icon-btn-red" onClick={() => setConfirmDel(ins)} title="Eliminar"><Icon name="trash" size={14} /></button>
+                        <button className="icon-btn" onClick={() => setModal(ins)} title="Editar" aria-label={`Editar ${ins.nombre}`}><Icon name="edit" size={14} /></button>
+                        <button className="icon-btn icon-btn-red" onClick={() => setConfirmDel(ins)} title="Eliminar" aria-label={`Eliminar ${ins.nombre}`}><Icon name="trash" size={14} /></button>
                       </td>
                     </tr>
                   );
                 })}
+                </React.Fragment>))}
               </tbody>
               {totalCosto > 0 && (
                 <tfoot>
@@ -256,7 +277,7 @@ function PlanInsumos({ etapaId, etapaColor }) {
         <div className="scrim scrim-center"
           onMouseDown={(e) => e.target === e.currentTarget && setConfirmDel(null)}>
           <div className="rec-confirm">
-            <p>¿Eliminar el insumo <b>{confirmDel.nombre}</b>?</p>
+            <p>¿Eliminar <b>{confirmDel.nombre}</b>?</p>
             <div className="form-actions">
               <button className="btn btn-cream btn-sm" onClick={() => setConfirmDel(null)}>Cancelar</button>
               <button className="btn btn-sm btn-danger" onClick={() => handleDelete(confirmDel.id)}>Eliminar</button>
