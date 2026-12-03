@@ -56,3 +56,15 @@
   .eg-bar-info { width: 100%; }
   .eg-ayuda { margin: 10px 12px 0; }
 }
+
+/* Fila de totales al final de la tabla */
+.eg-tbl tr.eg-total-row td { border-top: 2px solid var(--line-strong); background: var(--surface-2); padding: 10px; height: 44px; }
+.eg-total-lbl { font-weight: 700; color: var(--ink); text-transform: uppercase; letter-spacing: .04em; font-size: var(--text-caption); }
+.eg-total-estado { margin-left: 12px; text-transform: none; letter-spacing: 0; font-weight: 600; font-size: var(--text-callout); }
+.eg-tbl tr.eg-total-row .eg-tot { font-size: var(--text-body); }
+
+/* Nombre de etapa destacado */
+.eg-tbl td.eg-nombre { background: rgba(231,177,58,0.05); }
+.eg-tbl td.eg-nombre input { color: var(--gold-2); font-weight: 600; }
+.eg-tbl td.eg-nombre input::placeholder { color: var(--ink-3); font-weight: 400; }
+.eg-tbl tr.eg-del td.eg-nombre input { color: var(--ink-3); }

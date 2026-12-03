@@ -83,6 +83,11 @@ export function EtapasGrid({ rows, fases, insumosCounts, onSave, onRecursos, onD
   const totalIncid = activas.reduce((s, f) => s + (parseNum(f.incidencia) || 0), 0);
   const totalImporte = activas.reduce((s, f) => s + (parseNum(f.total) || 0) * (parseNum(f.costo_unitario) || 0), 0);
   const incidExcede = totalIncid > 100.001;
+  const estadoIncid = incidExcede
+    ? { cls: "eg-tot-bad", texto: `Excede por ${(totalIncid - 100).toLocaleString("es-AR", { maximumFractionDigits: 2 })}%` }
+    : Math.abs(totalIncid - 100) < 0.01
+      ? { cls: "eg-tot-ok", texto: "✓ Incidencia completa" }
+      : { cls: "eg-tot-warn", texto: `Faltan ${(100 - totalIncid).toLocaleString("es-AR", { maximumFractionDigits: 2 })}% por asignar` };
 
   const nuevas = activas.filter((f) => f.ID == null);
   const modificadas = activas.filter((f) => f.ID != null && COLS.some((c) => sucia(f, c)));
@@ -259,17 +264,22 @@ export function EtapasGrid({ rows, fases, insumosCounts, onSave, onRecursos, onD
             })}
           </tbody>
           <tfoot>
-            <tr>
+            <tr className="eg-add-row">
               <td className="eg-idx" />
-              <td colSpan={5}>
+              <td colSpan={COLS.length + 2}>
                 <button type="button" className="btn btn-ghost btn-sm" onClick={() => agregarFila()} disabled={saving}>
                   <Icon name="plus" size={15} /> Agregar fila
                 </button>
               </td>
-              <td className={clsx("eg-num eg-tot", incidExcede ? "eg-tot-bad" : Math.abs(totalIncid - 100) < 0.01 ? "eg-tot-ok" : "eg-tot-warn")}>
-                {fmtNum(totalIncid, 1)}%
+            </tr>
+            <tr className="eg-total-row">
+              <td className="eg-idx" />
+              <td colSpan={COLS.length - 1} className="eg-total-lbl">
+                Total · {activas.length} etapa{activas.length !== 1 ? "s" : ""}
+                <span className={clsx("eg-total-estado", estadoIncid.cls)}>{estadoIncid.texto}</span>
               </td>
-              <td className="eg-num eg-tot">{totalImporte ? `$${fmtNum(totalImporte)}` : ""}</td>
+              <td className={clsx("eg-num eg-tot", estadoIncid.cls)}>{fmtNum(totalIncid, 2)}%</td>
+              <td className="eg-num eg-tot">{totalImporte ? `$${fmtNum(totalImporte)}` : "—"}</td>
               <td />
             </tr>
           </tfoot>
