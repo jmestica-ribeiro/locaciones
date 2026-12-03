@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useRef, useCallback } from 'react';
-import { getProyectos, getEtapasByProyecto, getAvanceByProyecto, upsertProyecto, upsertEtapas, getFases, insertFase, insertAvance, insertRecursos, uploadFoto, enviarCorreoParte } from '../supabase.js';
+import { getProyectos, getEtapasByProyecto, getAvanceByProyecto, upsertProyecto, upsertEtapas, getFases, insertFase, insertAvance, insertRecursos, uploadFoto, enviarCorreoParte, deleteProyecto } from '../supabase.js';
 import { ETAPAS_LOCACION, FASES_LOCACION } from '../etapasLocacion.js';
 import { calcularTablero } from '../tableroDatos.js';
 import { cacheGet, cacheSet, outboxAdd, outboxGetAll, outboxDelete, outboxCount } from '../db.js';
@@ -59,6 +59,7 @@ async function mapProyecto(p, colorIndex, cachedEtapas, cachedAvance) {
     id: p.ID_Proyecto,
     code: p.ID_Proyecto,
     location: p.Ubicación || "",
+    ceco: p.CECO || "",
     client: p.Cliente || "",
     status: p.Estado || "En curso",
     statusColor: STATUS_COLOR[p.Estado] || "#e7b13a",
@@ -126,7 +127,7 @@ export function ProjectsProvider({ children }) {
         if (proyectos?.length && fromCache) showToast("Sin conexión — mostrando datos guardados");
       }
 
-      if (!proyectos?.length) { setDbLoaded(true); return; }
+      if (!proyectos?.length) { setProjects([]); setDbLoaded(true); return; }
 
       const mapped = await Promise.all(proyectos.map(async (p, i) => {
         try {
@@ -232,6 +233,14 @@ export function ProjectsProvider({ children }) {
     setProjects((prev) => prev.map((p) => p.id === id ? updated : p));
   }, []);
 
+  // ── deleteProject — borra en la base y recarga todo (lista, novedades, partes) ──
+  const deleteProject = useCallback(async (id) => {
+    const res = await deleteProyecto(id);
+    await Promise.all([cacheSet(`etapas_${id}`, null), cacheSet(`avance_${id}`, null)]);
+    await fetchAll();
+    return res;
+  }, [fetchAll]);
+
   const createProject = async (form) => {
     const saved = await upsertProyecto(form);
     const i = projectsRef.current.length;
@@ -262,7 +271,7 @@ export function ProjectsProvider({ children }) {
 
     const nuevo = {
       id: saved.ID_Proyecto, code: saved.ID_Proyecto,
-      location: saved.Ubicación || "", client: saved.Cliente || "",
+      location: saved.Ubicación || "", client: saved.Cliente || "", ceco: saved.CECO || "",
       status: saved.Estado || "En curso",
       statusColor: STATUS_COLOR[saved.Estado] || "#e7b13a",
       color: PALETTE[i % PALETTE.length],
@@ -409,7 +418,7 @@ export function ProjectsProvider({ children }) {
       outbox, setOutbox, syncOutbox,
       isOnline, lastSync,
       syncPrompt, setSyncPrompt,
-      refreshProject, createProject, saveParte,
+      refreshProject, createProject, deleteProject, saveParte,
       toast, setToast, showToast,
       PALETTE, STATUS_COLOR,
     }}>

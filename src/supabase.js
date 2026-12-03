@@ -103,6 +103,21 @@ export async function upsertProyecto(proyecto) {
   return data[0];
 }
 
+// Elimina el proyecto y todo lo suyo (función eliminar_proyecto, solo admin) y
+// después sus fotos del bucket. Si falla el borrado de fotos, el proyecto ya no
+// existe igual: solo quedan archivos huérfanos.
+export async function deleteProyecto(idProyecto) {
+  const { data: fotos } = await supabase
+    .from("FotosPartes").select("url").eq("ID_Proyecto", idProyecto);
+  const { data, error } = await supabase.rpc("eliminar_proyecto", { p_id: idProyecto });
+  if (error) throw error;
+  const paths = (fotos || []).map((f) => f.url).filter(Boolean);
+  for (let i = 0; i < paths.length; i += 100) {
+    await supabase.storage.from("partes-fotos").remove(paths.slice(i, i + 100));
+  }
+  return { ...data, fotos: paths.length };
+}
+
 // ── Etapas ─────────────────────────────────────────────────────────────────
 export async function getEtapasByProyecto(idProyecto) {
   const { data, error } = await supabase
@@ -122,6 +137,23 @@ export async function upsertEtapas(etapas) {
   return data;
 }
 
+// Los avances y sus recursos referencian la etapa por nombre: al renombrarla se
+// actualizan también, para que los partes ya cargados no queden huérfanos.
+export async function renombrarEtapaEnAvances(idProyecto, antes, despues) {
+  const { data: avs, error } = await supabase
+    .from("Avance").update({ nombre_etapa: despues })
+    .eq("ID_Proyecto", idProyecto).eq("nombre_etapa", antes).select("id");
+  if (error) throw error;
+  const ids = (avs || []).map((a) => a.id);
+  for (let i = 0; i < ids.length; i += 200) {
+    const { error: e2 } = await supabase
+      .from("Recursos").update({ ID_Etapa: despues })
+      .in("ID_Avance", ids.slice(i, i + 200)).eq("ID_Etapa", antes);
+    if (e2) throw e2;
+  }
+  return ids.length;
+}
+
 export async function deleteEtapa(id) {
   const { error } = await supabase.from("Etapas").delete().eq("ID", id);
   if (error) throw error;
@@ -136,6 +168,17 @@ export async function getInsumosByEtapa(idEtapa) {
     .order("created_at", { ascending: true });
   if (error) throw error;
   return data;
+}
+
+/** Insumos planificados de varias etapas a la vez (tablero). */
+export async function getInsumosByEtapas(ids) {
+  if (!ids?.length) return [];
+  const { data, error } = await supabase
+    .from("InsumosPlanificados")
+    .select("*")
+    .in("ID_Etapa", ids.map(String));
+  if (error) throw error;
+  return data || [];
 }
 
 export async function upsertInsumo(insumo) {
@@ -436,13 +479,14 @@ export async function setMotivoNPT(nombre, clasificacion) {
 }
 
 // ── Personal ───────────────────────────────────────────────────────────────
-export async function getPersonal() {
+export async function getPersonal({ soloActivos = false } = {}) {
   const { data, error } = await supabase
     .from("ListadoPersonal")
     .select("*")
     .order("apellido");
   if (error) throw error;
-  return data;
+  // `activo` lo maneja la sincronización (sync-maestros); sin la columna, todo cuenta como activo
+  return soloActivos ? (data || []).filter((r) => r.activo !== false) : data;
 }
 
 export async function upsertPersonal(persona) {
@@ -460,13 +504,14 @@ export async function deletePersonal(id) {
 }
 
 // ── Vehículos ──────────────────────────────────────────────────────────────
-export async function getVehiculos() {
+export async function getVehiculos({ soloActivos = false } = {}) {
   const { data, error } = await supabase
     .from("ListadoVehiculos")
     .select("*")
     .order("interno");
   if (error) throw error;
-  return data;
+  // `activo` lo maneja la sincronización (sync-maestros); sin la columna, todo cuenta como activo
+  return soloActivos ? (data || []).filter((r) => r.activo !== false) : data;
 }
 
 export async function upsertVehiculo(vehiculo) {

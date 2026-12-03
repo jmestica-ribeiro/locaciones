@@ -45,7 +45,30 @@ const fechaDe = (a) => {
   return fromISO(f) ? f.slice(0, 10) : "";
 };
 
-export const REC_LABEL = { vehiculo: "Vehículos", personal: "Personal", material: "Materiales", Otro: "Otros" };
+/** % planificado de una curva en una fecha (interpolación lineal entre puntos). */
+export function planEnFecha(puntos = [], iso = hoyISO()) {
+  const pts = puntos
+    .map((p) => ({ f: String(p.fecha || "").slice(0, 10), v: Number(p.avance) }))
+    .filter((p) => fromISO(p.f) && Number.isFinite(p.v))
+    .sort((a, b) => a.f.localeCompare(b.f));
+  if (!pts.length) return null;
+  if (iso <= pts[0].f) return iso === pts[0].f ? pts[0].v : 0;
+  if (iso >= pts.at(-1).f) return pts.at(-1).v;
+  for (let i = 1; i < pts.length; i++) {
+    if (iso <= pts[i].f) {
+      const a = pts[i - 1], b = pts[i];
+      const k = diasEntre(a.f, iso) / Math.max(diasEntre(a.f, b.f), 1);
+      return a.v + (b.v - a.v) * k;
+    }
+  }
+  return pts.at(-1).v;
+}
+
+/** Milisegundos de una fecha ISO (para ejes de tiempo reales). */
+export const isoATs = (iso) => fromISO(iso)?.getTime() ?? null;
+export const tsAFecha = (ts) => { const d = new Date(ts); return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}`; };
+
+export const REC_LABEL ={ vehiculo: "Vehículos", personal: "Personal", material: "Materiales", Otro: "Otros" };
 const REC_COLORS = { vehiculo: "#e7b13a", personal: "#5b9fd4", material: "#74c074", Otro: "#a98bd6" };
 
 /**
@@ -193,7 +216,50 @@ export function calcularTablero(etapasDB = [], avancesDB = [], opts = {}) {
   const recursosRanking = Object.values(rank).filter((r) => r.horas > 0)
     .map((r) => ({ ...r, horas: r1(r.horas) })).sort((a, b) => b.horas - a.horas).slice(0, 10);
 
+  // ── Partes sin revisar y última carga ──
+  const sinRevisar = conAporte.filter((x) => enPeriodo(x.f) && (!x.a.nombre_etapa || enEtapas(x.a))
+    && (!x.a.estado_revision || x.a.estado_revision === "SIN REVISAR")).length;
+  const fechasCarga = [...new Set(conAporte.map((x) => x.f))].sort();
+  const ultimaCarga = fechasCarga.at(-1) || null;
+  const diasSinCarga = ultimaCarga ? Math.max(diasEntre(ultimaCarga, hoy), 0) : null;
+
+  // ── Velocidad por día corrido: los días sin carga quedan en 0 (se ven los huecos) ──
+  const velocidadDiaria = [];
+  if (velocity.length) {
+    const ini = velocity[0].iso;
+    const fin = velocity.at(-1).iso;
+    const mapa = Object.fromEntries(velocity.map((v) => [v.iso, v.Velocidad]));
+    for (let f = ini, n = 0; f <= fin && n < 400; f = sumarDias(f, 1), n++) {
+      velocidadDiaria.push({ d: fmtD(f), iso: f, Velocidad: mapa[f] || 0, conCarga: f in mapa });
+    }
+  }
+
+  // ── Certificación por mes (sin filtros): cantidad con tope × costo unitario ──
+  const acumCert = {};
+  const porMes = {};
+  conAporte.forEach(({ a, f, etDB }) => {
+    const costo = Number(etDB?.costo_unitario) || 0;
+    if (!etDB || !costo) return;
+    const total = Number(etDB.total) || 0;
+    const tope = (v) => (total > 0 ? Math.min(Math.max(v, 0), total) : Math.max(v, 0));
+    const prev = acumCert[a.nombre_etapa] || 0;
+    const next = prev + (Number(a.total_avance) || 0);
+    acumCert[a.nombre_etapa] = next;
+    const mes = f.slice(0, 7);
+    porMes[mes] = (porMes[mes] || 0) + (tope(next) - tope(prev)) * costo;
+  });
+  let accCert = 0;
+  const certificacionMensual = Object.keys(porMes).sort().map((mes) => {
+    accCert += porMes[mes];
+    return { mes, monto: Math.round(porMes[mes]), acumulado: Math.round(accCert) };
+  });
+
   return {
+    sinRevisar,
+    ultimaCarga,
+    diasSinCarga,
+    velocidadDiaria,
+    certificacionMensual,
     etapas,
     etapasPlan: etapas.length,
     etapasFin: conTotal.filter((e) => e.done >= e.total).length,
@@ -216,6 +282,8 @@ export function calcularTablero(etapasDB = [], avancesDB = [], opts = {}) {
     recursos: {
       distrib, recursosRanking,
       maquinas: recGrouped.vehiculo, personas: recGrouped.personal, materiales: 0,
+      horasMaquinas: r1(recursosFiltrados.filter((r) => r.tipo_recurso === "vehiculo").reduce((s, r) => s + (Number(r.total_hs) || 0), 0)),
+      horasPersonal: r1(recursosFiltrados.filter((r) => r.tipo_recurso === "personal").reduce((s, r) => s + (Number(r.total_hs) || 0), 0)),
     },
     diasConCarga: new Set(conAporte.map((x) => x.f)),
   };

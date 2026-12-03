@@ -1,0 +1,108 @@
+/* ═══════════════════════════════════════════════════════════════
+   Cargar parte diario (paso 1): tarjetas de avance más claras
+   ═══════════════════════════════════════════════════════════════ */
+
+/* Fecha con atajos */
+.pb-date { margin-bottom: 22px; }
+.pb-date-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.pb-date-row .dp-trigger { min-width: 190px; }
+.pb-date-quick { display: flex; gap: 6px; }
+
+/* Títulos de sección */
+.pb-sec-title {
+  display: flex; align-items: center; gap: 8px;
+  margin: 4px 0 10px;
+  font-size: 11.5px; font-weight: 700; letter-spacing: 0.07em; text-transform: uppercase;
+  color: var(--on-cream-2);
+}
+.pb-sec-title::after { content: ""; flex: 1; height: 1px; background: var(--line-cream); }
+.pb-sec-count {
+  min-width: 20px; height: 20px; padding: 0 6px; display: inline-grid; place-items: center;
+  background: var(--surface); color: var(--gold-2); font-family: var(--font-display); font-size: 11px;
+}
+
+/* Tarjeta de avance */
+.av-card { display: block; padding: 0; overflow: hidden; }
+.av-card-head {
+  display: flex; align-items: center; gap: 12px;
+  padding: 12px 16px; background: rgba(231,177,58,0.07); border-bottom: 1px solid var(--line-cream);
+}
+.av-num {
+  flex-shrink: 0; width: 28px; height: 28px; display: grid; place-items: center;
+  background: var(--surface); color: var(--gold-2); font-family: var(--font-display); font-weight: 700; font-size: 13px;
+}
+.av-card-title { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.av-card-title b { font-size: 14.5px; color: var(--on-cream); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.av-card-title span { font-size: 12px; color: var(--on-cream-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.av-card .av-del {
+  align-self: center; width: 36px; height: 36px; border-radius: var(--r-sm);
+  border: 1px solid transparent; background: transparent; color: var(--on-cream-2);
+}
+.av-card .av-del:hover { background: rgba(226,73,59,0.1); border-color: rgba(226,73,59,0.3); color: var(--red); }
+
+.av-body { padding: 16px; display: flex; flex-direction: column; gap: 14px; }
+.av-card .av-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 12px; align-items: start; }
+.av-opc { font-weight: 400; text-transform: none; letter-spacing: 0; color: var(--on-cream-2); opacity: 0.8; }
+
+/* Cantidad con la unidad adentro del campo */
+.av-input-unit { position: relative; display: flex; align-items: center; }
+.av-input-unit .input { width: 100%; padding-right: 52px; font-size: 15px; font-weight: 600; }
+.av-unit {
+  position: absolute; right: 10px; top: 50%; transform: translateY(-50%);
+  font-size: 12px; font-weight: 700; color: var(--gold-deep); pointer-events: none;
+}
+.av-input-unit.disabled .input { background: rgba(42,38,32,0.04); font-weight: 400; cursor: not-allowed; }
+.av-card .av-restante { position: static; margin-top: 5px; }
+
+/* Interruptor de NPT */
+.av-toggle {
+  display: flex; align-items: center; gap: 12px; width: 100%;
+  padding: 11px 14px; text-align: left; font: inherit; cursor: pointer;
+  background: #fff; border: 1.5px dashed var(--line-cream); border-radius: var(--r-sm);
+  color: var(--on-cream-2); transition: background var(--dur-2) var(--ease-out), border-color var(--dur-2) var(--ease-out);
+}
+.av-toggle:hover { border-color: rgba(184,133,42,0.45); }
+.av-toggle.on { border-style: solid; border-color: rgba(231,177,58,0.55); background: rgba(231,177,58,0.1); color: var(--gold-deep); }
+.av-toggle-txt { flex: 1; display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.av-toggle-txt b { font-size: 13.5px; color: var(--on-cream); font-weight: 600; }
+.av-toggle-txt span { font-size: 12px; }
+.av-switch {
+  flex-shrink: 0; position: relative; width: 38px; height: 22px;
+  background: rgba(42,38,32,0.18); border-radius: 11px; transition: background var(--dur-2) var(--ease-out);
+}
+.av-switch::after {
+  content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%;
+  background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,0.25); transition: transform var(--dur-2) var(--ease-out);
+}
+.av-toggle.on .av-switch { background: var(--gold); }
+.av-toggle.on .av-switch::after { transform: translateX(16px); }
+.av-card .npt-panel { margin-top: -6px; }
+.av-card .npt-grid { grid-template-columns: 1.3fr 0.7fr; gap: 12px; }
+.av-card .npt-detalle { grid-column: 1 / -1; }
+
+/* Recursos dentro de la tarjeta */
+.av-card .rec-section { margin-top: 0; }
+
+/* Agregar avance */
+.add-av-btn {
+  display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%;
+  margin-top: 12px; padding: 14px; font: inherit; font-weight: 600; font-size: 14px; cursor: pointer;
+  background: transparent; border: 1.5px dashed rgba(184,133,42,0.5); border-radius: var(--r-md);
+  color: var(--gold-deep); transition: background var(--dur-2) var(--ease-out);
+}
+.add-av-btn:hover { background: rgba(231,177,58,0.08); }
+
+/* Cierre del día */
+.pb-sec-title + .pb-cierre { margin-top: 0; }
+.add-av-btn + .pb-sec-title { margin-top: 26px; }
+.pb-cierre {
+  display: flex; flex-direction: column; gap: 16px;
+  background: #fff; border: 1.5px solid var(--line-cream); border-radius: var(--r-md); padding: 16px;
+}
+.pb-cierre .pb-obs { margin-top: 0; }
+
+@media (max-width: 639px) {
+  .av-card .av-grid { grid-template-columns: 1fr; }
+  .av-card .npt-grid { grid-template-columns: 1fr; }
+  .pb-date-row .dp-trigger { flex: 1; }
+}

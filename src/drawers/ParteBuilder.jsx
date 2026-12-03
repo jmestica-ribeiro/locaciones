@@ -2,8 +2,11 @@ import React from 'react';
 import { Icon, clsx, fmt } from '../components.jsx';
 import { Select } from '../ui/Select.jsx';
 import { getPersonal, getVehiculos } from '../supabase.js';
+import { personalDeLocacion } from '../recursosLocacion.js';
 import { cacheGet, cacheSet } from '../db.js';
 import { FotosUploader } from '../components/FotosUploader.jsx';
+import { DatePicker } from '../ui/DatePicker.jsx';
+import { todayISO, toISO, addDays } from '../ui/fechas.js';
 
 const NPT_MOTIVOS = [
   "Clima adverso", "Falta de materiales", "Rotura de equipo",
@@ -64,7 +67,7 @@ function RecursosSelector({ recursos, onChange, poolPersonal, poolVehiculos }) {
       <div className="rec-header">
         <span className="rec-lbl">
           <Icon name="resources" size={14} />
-          Recursos
+          Recursos utilizados
           {recursos.length > 0 && (
             <span className="rec-total-badge">{recursos.length}</span>
           )}
@@ -103,7 +106,7 @@ function RecursosSelector({ recursos, onChange, poolPersonal, poolVehiculos }) {
 
       {pool.length === 0 ? (
         <div className="rec-pool-empty">
-          Sin {tab === "vehiculo" ? "vehículos" : "personal"} cargados en el sistema.
+          Todavía no hay {tab === "vehiculo" ? "vehículos" : "personal"} dados de alta en el sistema.
         </div>
       ) : (
         <div className="rec-chips">
@@ -156,8 +159,10 @@ function RecursosSelector({ recursos, onChange, poolPersonal, poolVehiculos }) {
 
 /* ── ParteBuilder principal ──────────────────────────────────── */
 export function ParteBuilder({ project, onClose, onSave }) {
-  const today = new Date().toISOString().slice(0, 10);
-  const [fecha, setFecha] = React.useState(today);
+  const hoy = todayISO();
+  const ayer = toISO(addDays(new Date(), -1));
+  const [fecha, setFecha] = React.useState(hoy);
+  const listaRef = React.useRef(null);
   const [avances, setAvances] = React.useState([newAvance()]);
   const [obs, setObs] = React.useState("");
   const [fotos, setFotos] = React.useState([]);
@@ -169,8 +174,8 @@ export function ParteBuilder({ project, onClose, onSave }) {
   React.useEffect(() => {
     async function loadRecursos() {
       try {
-        const [personal, vehiculos] = await Promise.all([getPersonal(), getVehiculos()]);
-        setPoolPersonal(personal);
+        const [personal, vehiculos] = await Promise.all([getPersonal({ soloActivos: true }), getVehiculos({ soloActivos: true })]);
+        setPoolPersonal(personalDeLocacion(personal, project.ceco));
         setPoolVehiculos(vehiculos);
         await cacheSet('personal', personal);
         await cacheSet('vehiculos', vehiculos);
@@ -180,19 +185,26 @@ export function ParteBuilder({ project, onClose, onSave }) {
           cacheGet('personal'),
           cacheGet('vehiculos'),
         ]);
-        if (personal) setPoolPersonal(personal);
+        if (personal) setPoolPersonal(personalDeLocacion(personal, project.ceco));
         if (vehiculos) setPoolVehiculos(vehiculos);
       }
     }
     loadRecursos();
-  }, []);
+  }, [project.ceco]);
 
   const fases = Array.from(new Set(project.etapas.map((e) => e.tag))).filter(Boolean);
   const etapasDe = (fase) => fase ? project.etapas.filter((e) => e.tag === fase) : project.etapas;
   const etapaById = (id) => project.etapas.find((e) => e.id === id);
 
   const upd = (id, patch) => setAvances((a) => a.map((x) => x.id === id ? { ...x, ...patch } : x));
-  const addAvance = () => setAvances((a) => [...a, newAvance()]);
+  const addAvance = () => {
+    setAvances((a) => [...a, newAvance()]);
+    // Llevar la vista a la tarjeta nueva
+    requestAnimationFrame(() => {
+      const ult = listaRef.current?.lastElementChild;
+      ult?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+  };
   const delAvance = (id) => setAvances((a) => a.length > 1 ? a.filter((x) => x.id !== id) : a);
 
   const toggleNPT = (id) => {
@@ -276,28 +288,50 @@ export function ParteBuilder({ project, onClose, onSave }) {
             <div className="pb-body">
               {/* Fecha */}
               <div className="pb-date">
-                <label>Fecha de avance</label>
-                <div className="pb-date-input">
-                  <Icon name="calendar" size={17} />
-                  <input type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} />
+                <label>Fecha del parte</label>
+                <div className="pb-date-row">
+                  <DatePicker value={fecha} max={hoy} onChange={(v) => v && setFecha(v)} aria-label="Fecha del parte" />
+                  <div className="pb-date-quick">
+                    <button type="button" className={clsx("chip", fecha === hoy && "on")} onClick={() => setFecha(hoy)}>Hoy</button>
+                    <button type="button" className={clsx("chip", fecha === ayer && "on")} onClick={() => setFecha(ayer)}>Ayer</button>
+                  </div>
                 </div>
               </div>
 
+              <div className="pb-sec-title">
+                <span>Avances del día</span>
+                <span className="pb-sec-count">{avances.length}</span>
+              </div>
+
               {/* Avances */}
-              <div className="av-list">
+              <div className="av-list" ref={listaRef}>
                 {avances.map((av, i) => {
                   const et = etapaById(av.etapaId);
                   const invalid = showErr && !avValid(av);
+                  const restante = et && et.total > 0 && av.valor !== "" ? et.total - et.done - Number(av.valor) : null;
                   return (
                     <div className={clsx("av-card", invalid && "bad")} key={av.id}>
-                      <div className="av-index"><span>{i + 1}</span></div>
-                      <div className="av-fields">
+                      {/* Encabezado: número, qué se está cargando y quitar */}
+                      <div className="av-card-head">
+                        <span className="av-num">{i + 1}</span>
+                        <div className="av-card-title">
+                          <b>{et ? et.name : av.npt ? "Solo tiempo no productivo" : "Elegí la etapa"}</b>
+                          {et
+                            ? <span>{[av.fase, et.total > 0 ? `${fmt(et.done)} de ${fmt(et.total)} ${et.unit} ejecutado` : null].filter(Boolean).join(" · ")}</span>
+                            : <span>Fase y etapa del trabajo realizado</span>}
+                        </div>
+                        {avances.length > 1 && (
+                          <button type="button" className="av-del" onClick={() => delAvance(av.id)} title="Quitar este avance" aria-label={`Quitar avance ${i + 1}`}>
+                            <Icon name="trash" size={15} />
+                          </button>
+                        )}
+                      </div>
 
-                        {/* Fila de campos */}
+                      <div className="av-body">
                         <div className="av-grid">
                           <div className="av-field">
                             <label>Fase</label>
-                            <Select allowEmpty placeholder="Seleccionar…" aria-label="Fase" value={av.fase}
+                            <Select allowEmpty placeholder="Todas las fases" aria-label="Fase" value={av.fase}
                               onChange={(v) => upd(av.id, { fase: v, etapaId: "" })} options={fases} />
                           </div>
                           <div className="av-field">
@@ -309,64 +343,71 @@ export function ParteBuilder({ project, onClose, onSave }) {
                               }}
                               options={etapasDe(av.fase).map((e) => ({ value: e.id, label: e.name, description: e.unit ? `Unidad: ${e.unit}` : undefined }))} />
                           </div>
-                          <div className="av-field av-narrow">
-                            <label>Avance {et ? `(${et.unit})` : ""}</label>
-                            <input
-                              className="input"
-                              inputMode="decimal"
-                              placeholder="0"
-                              value={av.valor}
-                              onChange={(e) => upd(av.id, { valor: e.target.value.replace(",", ".") })}
-                            />
-                            {et && et.total > 0 && av.valor !== "" && (() => {
-                              const restante = et.total - et.done - Number(av.valor);
-                              return (
-                                <span className={clsx("av-restante", restante < 0 && "over")}>
-                                  {restante < 0
-                                    ? `+${fmt(Math.abs(restante))} sobre el total`
-                                    : `Restante: ${fmt(restante)} ${et.unit}`}
-                                </span>
-                              );
-                            })()}
+                          <div className="av-field">
+                            <label>Cantidad ejecutada</label>
+                            <div className={clsx("av-input-unit", !et && "disabled")}>
+                              <input
+                                className="input"
+                                inputMode="decimal"
+                                placeholder={et ? "0" : "Elegí la etapa"}
+                                disabled={!et}
+                                value={av.valor}
+                                onChange={(e) => upd(av.id, { valor: e.target.value.replace(",", ".") })}
+                              />
+                              {et?.unit && <span className="av-unit">{et.unit}</span>}
+                            </div>
+                            {restante != null && (
+                              <span className={clsx("av-restante", restante < 0 && "over")}>
+                                {restante < 0
+                                  ? `+${fmt(Math.abs(restante))} ${et.unit} sobre el total`
+                                  : `Quedan ${fmt(restante)} ${et.unit}`}
+                              </span>
+                            )}
                           </div>
-                          <div className="av-field av-desc">
-                            <label>Descripción</label>
+                          <div className="av-field">
+                            <label>Descripción <span className="av-opc">(opcional)</span></label>
                             <input
                               className="input"
-                              placeholder="Opcional"
+                              placeholder="Qué se hizo, dónde…"
                               value={av.desc}
                               onChange={(e) => upd(av.id, { desc: e.target.value })}
                             />
                           </div>
-                          <button
-                            className={clsx("npt-btn", av.npt && "on")}
-                            onClick={() => toggleNPT(av.id)}
-                            title="Tiempo no productivo"
-                          >NPT</button>
-                          <button
-                            className="av-del"
-                            onClick={() => delAvance(av.id)}
-                            title="Quitar avance"
-                          ><Icon name="x" size={16} /></button>
                         </div>
 
-                        {/* Panel NPT */}
+                        {/* NPT */}
+                        <button
+                          type="button"
+                          className={clsx("av-toggle", av.npt && "on")}
+                          onClick={() => toggleNPT(av.id)}
+                          aria-pressed={!!av.npt}
+                        >
+                          <Icon name="alert" size={15} />
+                          <span className="av-toggle-txt">
+                            <b>Hubo tiempo no productivo</b>
+                            <span>Lluvia, falta de materiales, rotura de equipo…</span>
+                          </span>
+                          <span className="av-switch" aria-hidden="true" />
+                        </button>
+
                         {av.npt && (
                           <div className="npt-panel">
-                            <div className="npt-head"><Icon name="alert" size={15} /> Tiempo no productivo (NPT)</div>
                             <div className="npt-grid">
                               <div className="av-field">
                                 <label>Motivo</label>
                                 <Select allowEmpty placeholder="Seleccionar…" aria-label="Motivo NPT" value={av.npt.motivo}
                                   onChange={(v) => updNPT(av.id, { motivo: v })} options={NPT_MOTIVOS} />
                               </div>
-                              <div className="av-field av-narrow">
-                                <label>Cant. hs</label>
-                                <input className="input" inputMode="decimal" placeholder="0" value={av.npt.horas} onChange={(e) => updNPT(av.id, { horas: e.target.value.replace(",", ".") })} />
-                              </div>
                               <div className="av-field">
-                                <label>Detalle de NPT</label>
-                                <input className="input" placeholder="Descripción del motivo" value={av.npt.detalle} onChange={(e) => updNPT(av.id, { detalle: e.target.value })} />
+                                <label>Horas perdidas</label>
+                                <div className="av-input-unit">
+                                  <input className="input" inputMode="decimal" placeholder="0" value={av.npt.horas} onChange={(e) => updNPT(av.id, { horas: e.target.value.replace(",", ".") })} />
+                                  <span className="av-unit">hs</span>
+                                </div>
+                              </div>
+                              <div className="av-field npt-detalle">
+                                <label>Detalle <span className="av-opc">(opcional)</span></label>
+                                <input className="input" placeholder="Qué pasó" value={av.npt.detalle} onChange={(e) => updNPT(av.id, { detalle: e.target.value })} />
                               </div>
                             </div>
                           </div>
@@ -385,23 +426,29 @@ export function ParteBuilder({ project, onClose, onSave }) {
                 })}
               </div>
 
-              <button className="btn btn-dark add-av" onClick={addAvance}>
-                <Icon name="plus" size={16} /> Nuevo avance
+              <button type="button" className="add-av-btn" onClick={addAvance}>
+                <Icon name="plus" size={16} /> Agregar otro avance
               </button>
 
-              <div className="pb-obs">
-                <label>Observaciones del día</label>
-                <textarea
-                  className="textarea"
-                  placeholder="Tareas fuera de itemizado, comentarios, observaciones del día"
-                  value={obs}
-                  onChange={(e) => setObs(e.target.value)}
-                />
+              <div className="pb-sec-title">
+                <span>Cierre del día</span>
               </div>
 
-              <div className="pb-obs">
-                <label>Fotos del parte <span style={{ fontWeight: 400, color: "var(--on-cream-2)", textTransform: "none" }}>(máx. 4)</span></label>
-                <FotosUploader fotos={fotos} onChange={setFotos} />
+              <div className="pb-cierre">
+                <div className="pb-obs">
+                  <label>Observaciones <span className="av-opc">(opcional)</span></label>
+                  <textarea
+                    className="textarea"
+                    placeholder="Tareas fuera de itemizado, comentarios, observaciones del día"
+                    value={obs}
+                    onChange={(e) => setObs(e.target.value)}
+                  />
+                </div>
+
+                <div className="pb-obs">
+                  <label>Fotos <span className="av-opc">(máx. 4)</span></label>
+                  <FotosUploader fotos={fotos} onChange={setFotos} />
+                </div>
               </div>
             </div>
 

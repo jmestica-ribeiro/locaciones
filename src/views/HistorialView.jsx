@@ -1,5 +1,5 @@
 import React from 'react';
-import { useParams } from 'react-router-dom';
+import { useParams, useSearchParams } from 'react-router-dom';
 import { useProjects } from '../context/ProjectsContext.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { getAvanceByProyecto, updateEstadoRevision, getFotosByParte, deleteFoto, deleteAvance, deleteRecursosByAvance } from '../supabase.js';
@@ -117,7 +117,8 @@ export function HistorialView() {
   const [fechaHasta, setFechaHasta] = React.useState("");
   const [filtroEtapa, setFiltroEtapa] = React.useState("");
   const [filtroFase, setFiltroFase] = React.useState("");
-  const [filtroEstado, setFiltroEstado] = React.useState("");
+  const [searchParams] = useSearchParams();
+  const [filtroEstado, setFiltroEstado] = React.useState(() => searchParams.get("estado") || "");
   const [filtroNPT, setFiltroNPT] = React.useState(false);
   const [filtersOpen, setFiltersOpen] = React.useState(false);
 

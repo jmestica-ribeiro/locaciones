@@ -6,225 +6,48 @@ import { TIPOS_INSUMO, tipoDe, insumoVacio, agruparPorTipo } from '../insumoTipo
 import { TipoInsumoPicker, AgregarRecursoBtns } from '../ui/InsumoTipo.jsx';
 import { useToast } from '../ui/toastContext.js';
 import { useProjects } from '../context/ProjectsContext.jsx';
-import { getEtapasByProyecto, upsertEtapas, deleteEtapa, getFases, insertFase, getInsumosByEtapa, upsertInsumo, deleteInsumo } from '../supabase.js';
+import { getEtapasByProyecto, upsertEtapas, deleteEtapa, renombrarEtapaEnAvances, getFases, insertFase, getInsumosByEtapa, upsertInsumo, deleteInsumo } from '../supabase.js';
 import { cacheGet, cacheSet } from '../db.js';
-import { UMS, descargarPlantillaEtapas, parseEtapasXlsx } from '../etapasXlsx.js';
+import { descargarPlantillaEtapas, parseEtapasXlsx } from '../etapasXlsx.js';
+import { EtapasGrid } from './EtapasGrid.jsx';
 
-const emptyForm = () => ({ nombre_etapa: "", fase: "", UM: "", total: "", incidencia: "", costo_unitario: "" });
+// ── Eliminar proyecto: hay que escribir el código para confirmar ──────────────
+function EliminarProyectoModal({ code, onConfirm, onCancel }) {
+  const [texto, setTexto] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const coincide = texto.trim() === code;
 
-// ── Selector de fase con creación inline ─────────────────────────────────────
-function FaseSelector({ value, onChange, fases, onFaseCreated }) {
-  const toast = useToast();
-  // Con texto que no coincide con ninguna fase aparece "Crear …" (se guarda en mayúsculas)
-  const crear = async (texto) => {
-    try {
-      const nueva = await insertFase(texto.toUpperCase());
-      onFaseCreated(nueva);
-      return nueva.nombre;
-    } catch (err) {
-      toast.error("No se pudo crear la fase", { description: err.message });
-      return null;
-    }
+  const eliminar = async () => {
+    setBusy(true); setError("");
+    try { await onConfirm(); }
+    catch (e) { setError(e.message || "No se pudo eliminar el proyecto"); setBusy(false); }
   };
-  return (
-    <Select
-      aria-label="Fase"
-      value={value}
-      onChange={onChange}
-      allowEmpty
-      placeholder="— Sin fase —"
-      options={fases.map((f) => f.nombre)}
-      onCreate={crear}
-      createLabel={(q) => `Crear “${q.toUpperCase()}”`}
-    />
-  );
-}
 
-// ── Confirmación genérica ─────────────────────────────────────────────────────
-function ConfirmModal({ title, message, confirmLabel = "Confirmar", danger, busy, onConfirm, onCancel }) {
   return (
     <div className="pb-scrim z-4" onClick={(e) => e.target === e.currentTarget && !busy && onCancel()}>
       <div className="pb-modal w-sm">
-        <div className="pb-body pb-body-dialog">
-          {title && <h3 className="dlg-title">{title}</h3>}
-          <p className="dlg-msg">{message}</p>
+        <div className="pb-body pb-body-dialog stack-4">
+          <h3 className="dlg-title">Eliminar proyecto {code}</h3>
+          <p className="dlg-msg">
+            Se borran el proyecto, sus etapas, partes diarios, recursos, curvas de plan y fotos.
+            <b> Esta acción no se puede deshacer.</b>
+          </p>
+          <div className="field">
+            <label>Escribí <b>{code}</b> para confirmar</label>
+            <input className="input" value={texto} onChange={(e) => setTexto(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && coincide && !busy && eliminar()}
+              autoFocus disabled={busy} autoComplete="off" />
+          </div>
+          {error && <div className="err">{error}</div>}
         </div>
         <div className="pb-foot foot-end">
           <button className="btn btn-cream btn-sm" onClick={onCancel} disabled={busy}>Cancelar</button>
-          <button
-            className={`btn btn-sm${danger ? "" : " btn-gold"}`}
-            style={danger ? { background: "var(--red)", color: "#fff" } : undefined}
-            onClick={onConfirm}
-            disabled={busy}
-          >
-            {busy ? "…" : confirmLabel}
+          <button className="btn btn-sm btn-danger" onClick={eliminar} disabled={!coincide || busy}>
+            {busy ? "Eliminando…" : "Eliminar proyecto"}
           </button>
         </div>
       </div>
-    </div>
-  );
-}
-
-// ── Modal para agregar / editar una etapa ────────────────────────────────────
-function EtapaModal({ initial, disponible, fases, onFaseCreated, onConfirm, onClose }) {
-  const [form, setForm] = useState(initial || emptyForm());
-  const [errors, setErrors] = useState({});
-  const [saving, setSaving] = useState(false);
-  const [confirming, setConfirming] = useState(false);
-
-  const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
-
-  const incidenciaNum = parseFloat(form.incidencia) || 0;
-  // disponible ya descuenta el valor original si es edición
-  const restante = disponible + (parseFloat(initial?.incidencia) || 0);
-  const excede = incidenciaNum > restante + 0.001;
-  const incidColor = excede ? "var(--red)" : incidenciaNum > 0 ? "var(--green)" : "var(--on-cream-2)";
-
-  const askConfirm = () => {
-    const e = {};
-    if (!form.nombre_etapa.trim()) e.nombre_etapa = "El nombre es requerido";
-    if (excede) e.incidencia = `Máximo disponible: ${restante.toFixed(1)}%`;
-    if (Object.keys(e).length) { setErrors(e); return; }
-    setConfirming(true);
-  };
-
-  const doSave = async () => {
-    setSaving(true);
-    try {
-      await onConfirm(form);
-    } catch (err) {
-      setErrors({ general: "Error al guardar: " + err.message });
-      setSaving(false);
-      setConfirming(false);
-    }
-  };
-
-  return (
-    <div className="pb-scrim z-2" onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="pb-modal w-md">
-        <div className="pb-head">
-          <div className="pb-title">
-            <div className="ch-icon"><Icon name="layers" size={20} /></div>
-            <div>
-              <h2>{initial ? "Editar etapa" : "Nueva etapa"}</h2>
-              <p>Completá los datos de la etapa</p>
-            </div>
-          </div>
-          <button className="btn btn-cream btn-sm ml-auto" onClick={onClose}>
-            <Icon name="x" size={16} />
-          </button>
-        </div>
-
-        <div className="pb-body stack-4">
-          <div className="field">
-            <label>Nombre de la etapa <span className="req">*</span></label>
-            <input
-              className={`input${errors.nombre_etapa ? " bad" : ""}`}
-              placeholder="Ej: Excavación para cajeo"
-              value={form.nombre_etapa}
-              onChange={(e) => { set("nombre_etapa", e.target.value); setErrors((er) => ({ ...er, nombre_etapa: undefined })); }}
-              autoFocus
-            />
-            {errors.nombre_etapa && <div className="err">{errors.nombre_etapa}</div>}
-          </div>
-
-          <div className="field">
-            <label>Fase</label>
-            <FaseSelector
-              value={form.fase}
-              onChange={(v) => set("fase", v)}
-              fases={fases}
-              onFaseCreated={onFaseCreated}
-            />
-            <div className="hint">Agrupa las etapas por categoría · podés crear una nueva escribiendo</div>
-          </div>
-
-          <div className="grid-2">
-            <div className="field mb-0">
-              <label>Unidad de medida</label>
-              <Select allowEmpty aria-label="Unidad de medida" value={form.UM} onChange={(v) => set("UM", v)} options={UMS} />
-            </div>
-            <div className="field mb-0">
-              <label>Cantidad total</label>
-              <input
-                className="input"
-                type="number"
-                min="0"
-                placeholder="0"
-                value={form.total}
-                onChange={(e) => set("total", e.target.value)}
-              />
-            </div>
-          </div>
-
-          <div className="field">
-            <label>Costo unitario <span className="lbl-aside">($ por {form.UM || "unidad"})</span></label>
-            <input
-              className="input"
-              type="number"
-              min="0"
-              step="0.01"
-              placeholder="0"
-              value={form.costo_unitario}
-              onChange={(e) => set("costo_unitario", e.target.value)}
-            />
-            {parseFloat(form.total) > 0 && parseFloat(form.costo_unitario) > 0 && (
-              <div className="hint">
-                Monto de la etapa: {(parseFloat(form.total) * parseFloat(form.costo_unitario)).toLocaleString("es-AR", { style: "currency", currency: "ARS", maximumFractionDigits: 0 })}
-              </div>
-            )}
-          </div>
-
-          <div className="field">
-            <label>Incidencia %</label>
-            <div className="row-c gap-8">
-              <input
-                className={`input${errors.incidencia ? " bad" : ""}`}
-                type="number"
-                min="0"
-                max={restante}
-                step="0.1"
-                placeholder="0"
-                value={form.incidencia}
-                onChange={(e) => { set("incidencia", e.target.value); setErrors((er) => ({ ...er, incidencia: undefined })); }}
-              />
-              <span className="unit-suffix">%</span>
-            </div>
-            {errors.incidencia
-              ? <div className="err">{errors.incidencia}</div>
-              : (
-                <div className="hint" style={{ color: incidColor }}>
-                  {restante <= 0
-                    ? "No queda incidencia disponible (ya se asignó el 100%)"
-                    : incidenciaNum > 0
-                      ? `Disponible tras esta etapa: ${(restante - incidenciaNum).toFixed(1)}%`
-                      : `Disponible: ${restante.toFixed(1)}%`}
-                </div>
-              )}
-          </div>
-          {errors.general && <div className="err">{errors.general}</div>}
-        </div>
-
-        <div className="pb-foot foot-end">
-          <button className="btn btn-cream" onClick={onClose} disabled={saving}>Cancelar</button>
-          <button className="btn btn-gold" onClick={askConfirm} disabled={saving}>
-            <Icon name="check" size={15} /> {initial ? "Guardar cambios" : "Agregar etapa"}
-          </button>
-        </div>
-      </div>
-
-      {confirming && (
-        <ConfirmModal
-          title={initial ? "Guardar cambios" : "Agregar etapa"}
-          message={initial
-            ? `¿Confirmás guardar los cambios en "${form.nombre_etapa.trim()}"?`
-            : `¿Confirmás agregar la etapa "${form.nombre_etapa.trim()}"?`}
-          confirmLabel={saving ? "Guardando…" : "Confirmar"}
-          busy={saving}
-          onConfirm={doSave}
-          onCancel={() => setConfirming(false)}
-        />
-      )}
     </div>
   );
 }
@@ -653,15 +476,19 @@ function ImportEtapasModal({ existentes, fases, onImport, onClose }) {
 export function ConfigProyecto() {
   const { pid } = useParams();
   const navigate = useNavigate();
-  const { projects, refreshProject } = useProjects();
+  const { projects, refreshProject, deleteProject } = useProjects();
   const project = projects.find((p) => p.id === pid) || null;
-  const onBack = async () => { await refreshProject(pid); navigate(`/proyectos/${pid}`); };
+  const [eliminando, setEliminando] = useState(false);
+  const [gridDirty, setGridDirty] = useState(false);
+  const [gridVersion, setGridVersion] = useState(0); // remonta la grilla cuando cambian las etapas guardadas
+  const onBack = async () => {
+    if (gridDirty && !window.confirm("Hay cambios sin guardar en las etapas. ¿Salir igual?")) return;
+    await refreshProject(pid);
+    navigate(`/proyectos/${pid}`);
+  };
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [rowBusy, setRowBusy] = useState(null); // _key de la fila que se está eliminando
-  const [confirmDelete, setConfirmDelete] = useState(null); // row pendiente de eliminar
   const toast = useToast();
-  const [modal, setModal] = useState(null);
   const [fases, setFases] = useState([]);
   const [insumosPanel, setInsumosPanel] = useState(null); // row | null
   const [insumosCounts, setInsumosCounts] = useState({}); // { [rowID]: count }
@@ -675,6 +502,7 @@ export function ConfigProyecto() {
         await Promise.all([cacheSet(`etapas_${pid}`, etapas), cacheSet('fases', fasesData)]);
         setRows((etapas || []).map((e) => ({ ...e, _key: e.ID })));
         setFases(fasesData || []);
+        setGridVersion((v) => v + 1);
         // Cargar conteos de insumos por etapa
         const counts = {};
         await Promise.all((etapas || []).map(async (e) => {
@@ -688,6 +516,7 @@ export function ConfigProyecto() {
         const [etapas, fasesData] = await Promise.all([cacheGet(`etapas_${pid}`), cacheGet('fases')]);
         setRows((etapas || []).map((e) => ({ ...e, _key: e.ID })));
         setFases(fasesData || []);
+        setGridVersion((v) => v + 1);
       } finally {
         setLoading(false);
       }
@@ -695,40 +524,74 @@ export function ConfigProyecto() {
     load();
   }, [pid]);
 
-  const etapaPayload = (form, row) => ({
-    ...(row?.ID ? { ID: row.ID } : {}),
-    ID_Proyecto: pid,
-    nombre_etapa: form.nombre_etapa.trim(),
-    fase: (form.fase || "").trim(),
-    UM: form.UM || null,
-    total: parseFloat(form.total) || null,
-    incidencia: parseFloat(form.incidencia) || null,
-    costo_unitario: parseFloat(form.costo_unitario) || 0,
-  });
-
   const syncAfterChange = async (nextRows) => {
     await cacheSet(`etapas_${pid}`, nextRows);
     await refreshProject(pid);
   };
 
-  const addEtapa = async (form) => {
-    const [saved] = await upsertEtapas([etapaPayload(form)]);
-    const nextRows = [...rows, { ...saved, _key: saved.ID }];
-    setRows(nextRows);
-    setInsumosCounts((prev) => ({ ...prev, [saved.ID]: 0 }));
-    await syncAfterChange(nextRows);
-    setModal(null);
-    toast.success("Etapa agregada");
-  };
+  // Guarda todo lo editado en la grilla: fases nuevas, altas, cambios, renombres y bajas
+  const guardarEtapas = async ({ nuevas, modificadas, eliminadas, renombres }) => {
+    try {
+      // Fases escritas que no existen: se crean (en mayúsculas, como el selector anterior)
+      const porNombre = new Map(fases.map((f) => [f.nombre.toUpperCase(), f.nombre]));
+      const faltan = [...new Set([...nuevas, ...modificadas]
+        .map((f) => f.fase.trim().toUpperCase()).filter((f) => f && !porNombre.has(f)))];
+      const creadas = [];
+      for (const nombre of faltan) { const f = await insertFase(nombre); creadas.push(f); porNombre.set(nombre, f.nombre); }
+      if (creadas.length) setFases((prev) => [...prev, ...creadas].sort((a, b) => a.nombre.localeCompare(b.nombre)));
 
-  const editEtapa = async (form) => {
-    const row = modal.row;
-    const [saved] = await upsertEtapas([etapaPayload(form, row)]);
-    const nextRows = rows.map((r) => r._key === row._key ? { ...saved, _key: saved.ID } : r);
-    setRows(nextRows);
-    await syncAfterChange(nextRows);
-    setModal(null);
-    toast.success("Etapa actualizada");
+      const num = (v) => {
+        let t = String(v ?? "").replace(/[\s$%]/g, "");
+        if (t.includes(",")) t = t.replace(/\./g, "").replace(",", ".");
+        else if ((t.match(/\./g) || []).length > 1) t = t.replace(/\./g, "");
+        return t ? Number(t) : null;
+      };
+      const payload = (f) => ({
+        ...(f.ID != null ? { ID: f.ID } : {}),
+        ID_Proyecto: pid,
+        nombre_etapa: f.nombre_etapa.trim(),
+        fase: f.fase.trim() ? porNombre.get(f.fase.trim().toUpperCase()) : "",
+        UM: f.UM.trim() || null,
+        total: num(f.total),
+        incidencia: num(f.incidencia),
+        costo_unitario: num(f.costo_unitario) || 0,
+      });
+
+      for (const f of eliminadas) await deleteEtapa(f.ID);
+      const [insertadas, actualizadas] = await Promise.all([
+        nuevas.length ? upsertEtapas(nuevas.map(payload)) : [],
+        modificadas.length ? upsertEtapas(modificadas.map(payload)) : [],
+      ]);
+      let avancesRenombrados = 0;
+      for (const r of renombres) avancesRenombrados += await renombrarEtapaEnAvances(pid, r.antes, r.despues);
+
+      const fuera = new Set(eliminadas.map((f) => f.ID));
+      const actPorId = new Map(actualizadas.map((e) => [e.ID, e]));
+      const nextRows = [
+        ...rows.filter((r) => !fuera.has(r.ID)).map((r) => actPorId.has(r.ID) ? { ...actPorId.get(r.ID), _key: r.ID } : r),
+        ...insertadas.map((e) => ({ ...e, _key: e.ID })),
+      ];
+      setRows(nextRows);
+      setInsumosCounts((prev) => ({ ...prev, ...Object.fromEntries(insertadas.map((e) => [e.ID, 0])) }));
+      setGridVersion((v) => v + 1);
+      await syncAfterChange(nextRows);
+      const partes = [
+        insertadas.length && `${insertadas.length} agregada${insertadas.length !== 1 ? "s" : ""}`,
+        actualizadas.length && `${actualizadas.length} actualizada${actualizadas.length !== 1 ? "s" : ""}`,
+        eliminadas.length && `${eliminadas.length} eliminada${eliminadas.length !== 1 ? "s" : ""}`,
+      ].filter(Boolean).join(" · ");
+      toast.success(`Etapas guardadas: ${partes}`,
+        avancesRenombrados ? { description: `${avancesRenombrados} avance${avancesRenombrados !== 1 ? "s" : ""} actualizado${avancesRenombrados !== 1 ? "s" : ""} con el nombre nuevo` } : undefined);
+    } catch (err) {
+      toast.error("No se pudieron guardar las etapas", { description: err.message });
+      // Puede haber quedado guardado una parte: se recarga lo que hay en la base
+      try {
+        const etapas = await getEtapasByProyecto(pid);
+        setRows((etapas || []).map((e) => ({ ...e, _key: e.ID })));
+        setGridVersion((v) => v + 1);
+      } catch { /* sin conexión: queda el borrador */ }
+      throw err;
+    }
   };
 
   // Inserta las etapas nuevas y actualiza las existentes (match por nombre).
@@ -776,30 +639,15 @@ export function ConfigProyecto() {
     ];
     setRows(nextRows);
     setInsumosCounts((prev) => ({ ...prev, ...Object.fromEntries(insertadas.map((e) => [e.ID, 0])) }));
+    setGridVersion((v) => v + 1);
     await syncAfterChange(nextRows);
     setImportOpen(false);
     toast.success(`${insertadas.length} etapa${insertadas.length !== 1 ? "s" : ""} importada${insertadas.length !== 1 ? "s" : ""}` +
       (actualizadas.length ? ` · ${actualizadas.length} actualizada${actualizadas.length !== 1 ? "s" : ""}` : ""));
   };
 
-  const removeRow = async (row) => {
-    setRowBusy(row._key);
-    try {
-      if (row.ID) await deleteEtapa(row.ID);
-      const nextRows = rows.filter((r) => r._key !== row._key);
-      setRows(nextRows);
-      await syncAfterChange(nextRows);
-      toast.success("Etapa eliminada");
-    } catch (err) {
-      toast.error("No se pudo eliminar la etapa", { description: err.message });
-    } finally {
-      setRowBusy(null);
-    }
-  };
-
   const totalIncid = rows.reduce((s, r) => s + (parseFloat(r.incidencia) || 0), 0);
   const incidOk = Math.abs(totalIncid - 100) < 0.01;
-  const disponible = Math.max(0, 100 - totalIncid);
 
 
   if (!project) return null;
@@ -835,11 +683,9 @@ export function ConfigProyecto() {
             <button className="btn btn-ghost btn-sm" onClick={() => descargarPlantillaEtapas(fases)} title="Descargar plantilla .xlsx">
               <Icon name="download" size={15} /> Plantilla
             </button>
-            <button className="btn btn-ghost btn-sm" onClick={() => setImportOpen(true)} disabled={loading}>
+            <button className="btn btn-ghost btn-sm" onClick={() => setImportOpen(true)} disabled={loading || gridDirty}
+              title={gridDirty ? "Guardá o descartá los cambios antes de importar" : undefined}>
               <Icon name="upload" size={15} /> Importar xlsx
-            </button>
-            <button className="btn btn-ghost btn-sm" onClick={() => setModal({ mode: "add" })}>
-              <Icon name="plus" size={15} /> Agregar etapa
             </button>
           </div>
         </div>
@@ -849,102 +695,37 @@ export function ConfigProyecto() {
             <Icon className="spin" name="refresh" size={28} />
           </div>
         ) : (
-          <div className="table-scroll">
-            <table className="tbl tbl-cards etapas-tbl">
-              <thead>
-                <tr>
-                  <th>#</th>
-                  <th>Nombre de etapa</th>
-                  <th>Fase / Tag</th>
-                  <th>UM</th>
-                  <th className="num">Total</th>
-                  <th className="num">Costo unit.</th>
-                  <th className="num">Incidencia</th>
-                  <th><span className="sr-only">Acciones</span></th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.length === 0 && (
-                  <tr>
-                    <td className="state-empty" colSpan={8}>
-                      No hay etapas todavía. Hacé clic en "Agregar etapa" o importalas desde un .xlsx con "Importar xlsx".
-                    </td>
-                  </tr>
-                )}
-                {rows.map((row, i) => (
-                  <tr key={row._key}>
-                    <td className="et-idx" data-label="#">{i + 1}</td>
-                    <td className="td-main et-name">{row.nombre_etapa}</td>
-                    <td data-label="Fase">
-                      {row.fase ? <span className="pill pill-gold et-fase">{row.fase}</span> : <span className="text-muted">—</span>}
-                    </td>
-                    <td className="text-muted" data-label="UM">{row.UM || "—"}</td>
-                    <td className="num" data-label="Total">{row.total ? Number(row.total).toLocaleString("es-AR") : "—"}</td>
-                    <td className="num" data-label="Costo unit.">${Number(row.costo_unitario || 0).toLocaleString("es-AR", { maximumFractionDigits: 2 })}</td>
-                    <td className="num et-incid" data-label="Incidencia">
-                      {row.incidencia ? `${parseFloat(row.incidencia).toFixed(1)}%` : "—"}
-                    </td>
-                    <td className="td-actions">
-                      <div className="row-actions">
-                        <button
-                          className="btn btn-ghost btn-sm icon-only relative"
-                          onClick={() => setInsumosPanel(row)}
-                          title="Materiales, personal y máquinas"
-                          aria-label={`Recursos planificados de ${row.nombre_etapa}`}
-                        >
-                          <Icon name="box" size={16} />
-                          {row.ID && insumosCounts[row.ID] > 0 && (
-                            <span className="count-dot">{insumosCounts[row.ID]}</span>
-                          )}
-                        </button>
-                        <button className="btn btn-ghost btn-sm icon-only"
-                          onClick={() => setModal({ mode: "edit", row })} title="Editar" aria-label={`Editar ${row.nombre_etapa}`}>
-                          <Icon name="edit" size={16} />
-                        </button>
-                        <button className="btn btn-ghost btn-sm icon-only text-danger"
-                          onClick={() => setConfirmDelete(row)} disabled={rowBusy === row._key} title="Eliminar" aria-label={`Eliminar ${row.nombre_etapa}`}>
-                          {rowBusy === row._key
-                            ? <Icon className="spin" name="refresh" size={16} />
-                            : <Icon name="trash" size={16} />}
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <EtapasGrid
+            key={gridVersion}
+            rows={rows}
+            fases={fases}
+            insumosCounts={insumosCounts}
+            onSave={guardarEtapas}
+            onRecursos={(id) => setInsumosPanel(rows.find((r) => r.ID === id))}
+            onDirtyChange={setGridDirty}
+          />
         )}
-
-        <div className="panel-foot">
-          <button className="btn btn-ghost btn-sm" onClick={() => setModal({ mode: "add" })}>
-            <Icon name="plus" size={15} /> Agregar etapa
-          </button>
-          {rows.length > 0 && (
-            <span style={{ fontSize: 12.5, color: incidOk ? "var(--green)" : "var(--on-cream-2)" }}>
-              {incidOk ? "✓ Incidencia completa al 100%" : `Faltan ${(100 - totalIncid).toFixed(1)}% por asignar`}
-            </span>
-          )}
-        </div>
       </section>
 
-      {modal?.mode === "add" && (
-        <EtapaModal
-          disponible={disponible}
-          fases={fases}
-          onFaseCreated={(f) => setFases((prev) => [...prev, f].sort((a, b) => a.nombre.localeCompare(b.nombre)))}
-          onConfirm={addEtapa}
-          onClose={() => setModal(null)}
-        />
-      )}
-      {modal?.mode === "edit" && (
-        <EtapaModal
-          initial={{ nombre_etapa: modal.row.nombre_etapa, fase: modal.row.fase || "", UM: modal.row.UM || "", total: modal.row.total ?? "", incidencia: modal.row.incidencia ?? "", costo_unitario: modal.row.costo_unitario ?? "" }}
-          disponible={disponible}
-          fases={fases}
-          onFaseCreated={(f) => setFases((prev) => [...prev, f].sort((a, b) => a.nombre.localeCompare(b.nombre)))}
-          onConfirm={editEtapa}
-          onClose={() => setModal(null)}
+      <section className="card danger-zone">
+        <div>
+          <h3>Eliminar proyecto</h3>
+          <p>Borra el proyecto con todas sus etapas, partes diarios y fotos. No se puede deshacer.</p>
+        </div>
+        <button className="btn btn-sm btn-danger" onClick={() => setEliminando(true)}>
+          <Icon name="trash" size={15} /> Eliminar proyecto
+        </button>
+      </section>
+
+      {eliminando && (
+        <EliminarProyectoModal
+          code={project.code}
+          onCancel={() => setEliminando(false)}
+          onConfirm={async () => {
+            const res = await deleteProject(pid);
+            toast.success(`Proyecto ${project.code} eliminado` + (res?.avances ? ` (${res.avances} registros de avance)` : ""));
+            navigate("/proyectos", { replace: true });
+          }}
         />
       )}
 
@@ -961,18 +742,6 @@ export function ConfigProyecto() {
         <InsumosPanel
           row={insumosPanel}
           onClose={() => setInsumosPanel(null)}
-        />
-      )}
-
-      {confirmDelete && (
-        <ConfirmModal
-          title="Eliminar etapa"
-          message={`¿Eliminar la etapa "${confirmDelete.nombre_etapa}"? Esta acción no se puede deshacer.`}
-          confirmLabel="Eliminar"
-          danger
-          busy={rowBusy === confirmDelete._key}
-          onConfirm={async () => { await removeRow(confirmDelete); setConfirmDelete(null); }}
-          onCancel={() => setConfirmDelete(null)}
         />
       )}
 

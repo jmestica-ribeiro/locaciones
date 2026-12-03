@@ -142,6 +142,9 @@ Catálogo maestro de personal de la empresa. Se usa para seleccionar recursos al
 | `puesto` | text | SÍ | Cargo o función (ej: `"Operario"`, `"Capataz"`) |
 | `legajo` | text | SÍ | Número de legajo interno |
 | `centro_costo` | text | SÍ | Centro de costo al que pertenece |
+| `origen_id` | text | SÍ (único) | id del registro en su proyecto de origen; lo completa la sincronización `sync-maestros`. Null = cargado a mano acá |
+| `activo` | boolean | NO (default true) | false cuando el registro ya no existe en el origen. No se borra (lo referencian partes viejos); la carga de partes no lo ofrece |
+| `sincronizado_at` | timestamptz | SÍ | Última vez que la sincronización lo vio en el origen |
 | `created_at` | timestamptz | SÍ | Fecha de creación |
 
 ---
@@ -156,7 +159,23 @@ Catálogo maestro de la flota de vehículos y maquinaria. Se usa para selecciona
 | `dominio` | text | SÍ | Patente/matrícula |
 | `familia` | text | SÍ | Categoría: `"Flota Pesada"`, `"Flota Liviana"`, `"Maquinaria"` |
 | `subfamilia` | text | SÍ | Subcategoría (ej: `"Camión volcador"`, `"Retroexcavadora"`) |
+| `origen_id` | text | SÍ (único) | id del registro en su proyecto de origen; lo completa la sincronización `sync-maestros`. Null = cargado a mano acá |
+| `activo` | boolean | NO (default true) | false cuando el registro ya no existe en el origen. No se borra (lo referencian partes viejos); la carga de partes no lo ofrece |
+| `sincronizado_at` | timestamptz | SÍ | Última vez que la sincronización lo vio en el origen |
 | `created_at` | timestamptz | SÍ | Fecha de creación |
+
+---
+
+### `SyncLog`
+Una fila por corrida de la función Edge `sync-maestros` (sincronización diaria de `ListadoPersonal` y `ListadoVehiculos`, cada una desde su propio proyecto de Supabase). Migración: `20261204120000_sync_maestros.sql`; programación: `supabase/sync_maestros_cron.sql`. Solo la leen administradores.
+
+| Columna | Tipo | Nulo | Descripción |
+|---|---|---|---|
+| `id` | bigint | NO (PK) | Identificador |
+| `inicio` / `fin` | timestamptz | — | Comienzo y fin de la corrida |
+| `ok` | boolean | SÍ | true si las dos tablas se sincronizaron sin error |
+| `detalle` | jsonb | SÍ | Por tabla: filas en el origen, nuevos, actualizados, desactivados o error |
+| `error` | text | SÍ | Errores de la corrida |
 
 ---
 

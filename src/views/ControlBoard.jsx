@@ -1,19 +1,20 @@
 import React from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { useProjects } from '../context/ProjectsContext.jsx';
-import { calcularTablero, fmtD } from '../tableroDatos.js';
+import { calcularTablero, planEnFecha, hoyISO, isoATs, tsAFecha } from '../tableroDatos.js';
+import { agruparPorTipo, TIPOS_INSUMO } from '../insumoTipos.js';
 import { DateRangePicker } from '../ui/DatePicker.jsx';
 import { useToast } from '../ui/toastContext.js';
 import {
   ResponsiveContainer, BarChart, Bar as RBar, AreaChart, Area,
-  LineChart, Line, PieChart, Pie, Cell, RadialBarChart, RadialBar,
+  ComposedChart, Line, PieChart, Pie, Cell, RadialBarChart, RadialBar,
   XAxis, YAxis, CartesianGrid, Tooltip, PolarAngleAxis, ReferenceLine,
 } from 'recharts';
 import { Icon, fmt, clsx, ActividadHeatmap } from '../components.jsx';
 import { AnimatedNumber } from '../ui/AnimatedNumber.jsx';
 import { CurvasPlanDrawer } from '../drawers/CurvasPlanDrawer.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
-import { getCurvasByProyecto, getMotivosNPT, setMotivoNPT } from '../supabase.js';
+import { getCurvasByProyecto, getMotivosNPT, setMotivoNPT, getInsumosByEtapas } from '../supabase.js';
 import { cacheGet, cacheSet } from '../db.js';
 import { fmtCorta } from '../ui/fechas.js';
 
@@ -24,12 +25,12 @@ const CURVE_COLORS = ["#e7b13a", "#5b9fd4", "#a98bd6", "#74c074", "#5fb6a8", "#e
 const AXIS = { fontSize: 11, fontFamily: "Archivo, sans-serif", fill: "#948c7c" };
 const GRID = "rgba(255,255,255,0.06)";
 
-function ChartTip({ active, payload, label, unit }) {
+function ChartTip({ active, payload, label, unit, fmtLabel }) {
   if (!active || !payload || !payload.length) return null;
   return (
     <div className="rc-tip">
-      <div className="t">{label}</div>
-      {payload.map((p, i) => (
+      <div className="t">{fmtLabel ? fmtLabel(label) : label}</div>
+      {payload.filter((p) => p.value != null).map((p, i) => (
         <div className="r" key={i}>
           <span className="d" style={{ background: p.color || p.fill }} />
           {p.name}<b>{fmt(p.value)}{unit ? " " + unit : ""}</b>
@@ -63,6 +64,51 @@ function ProduccionTip({ active, payload, label, faseColor }) {
 // Actual: cantidad ejecutada (con tope en el total contractual) × costo unitario.
 // Proyectada: cantidad total de la etapa × costo unitario.
 const money = (n) => n.toLocaleString("es-AR", { style: "currency", currency: "ARS", maximumFractionDigits: 0 });
+
+const MESES_CORTOS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+const fmtMes = (ym) => { const [y, m] = String(ym).split("-"); return `${MESES_CORTOS[Number(m) - 1] || m} ${String(y).slice(2)}`; };
+const moneyCorto = (n) => {
+  const a = Math.abs(n);
+  if (a >= 1e9) return `$${(n / 1e9).toLocaleString("es-AR", { maximumFractionDigits: 1 })} MM`;
+  if (a >= 1e6) return `$${(n / 1e6).toLocaleString("es-AR", { maximumFractionDigits: 1 })} M`;
+  if (a >= 1e3) return `$${(n / 1e3).toLocaleString("es-AR", { maximumFractionDigits: 0 })} k`;
+  return `$${Math.round(n)}`;
+};
+
+function CertMensual({ datos }) {
+  if (!datos?.length) return null;
+  return (
+    <section className="card col-12">
+      <div className="card-head">
+        <div className="ch-icon"><Icon name="chart" size={20} /></div>
+        <div><h2>Certificación por mes</h2><div className="ch-sub">Monto ejecutado en cada mes (barras) y acumulado (línea)</div></div>
+      </div>
+      <div className="chart-box" style={{ height: 260 }}>
+        <ResponsiveContainer width="100%" height="100%">
+          <ComposedChart data={datos} margin={{ top: 8, right: 12, left: 4, bottom: 0 }}>
+            <CartesianGrid stroke={GRID} vertical={false} />
+            <XAxis dataKey="mes" tickFormatter={fmtMes} tick={AXIS} axisLine={false} tickLine={false} />
+            <YAxis yAxisId="m" tickFormatter={moneyCorto} tick={AXIS} axisLine={false} tickLine={false} width={64} />
+            <YAxis yAxisId="a" orientation="right" tickFormatter={moneyCorto} tick={AXIS} axisLine={false} tickLine={false} width={64} />
+            <Tooltip cursor={{ fill: "rgba(255,255,255,0.04)" }} content={({ active, payload, label }) => {
+              if (!active || !payload?.length) return null;
+              const r = payload[0].payload;
+              return (
+                <div className="rc-tip">
+                  <div className="t">{fmtMes(label)}</div>
+                  <div className="r"><span className="d" style={{ background: "#e7b13a" }} />En el mes<b>{money(r.monto)}</b></div>
+                  <div className="r"><span className="d" style={{ background: "#74c074" }} />Acumulado<b>{money(r.acumulado)}</b></div>
+                </div>
+              );
+            }} />
+            <RBar yAxisId="m" dataKey="monto" name="En el mes" fill="#e7b13a" barSize={28} />
+            <Line yAxisId="a" type="monotone" dataKey="acumulado" name="Acumulado" stroke="#74c074" strokeWidth={2.5} dot={{ r: 3, fill: "#74c074" }} />
+          </ComposedChart>
+        </ResponsiveContainer>
+      </div>
+    </section>
+  );
+}
 
 function CertificacionCard({ etapas }) {
   const filas = etapas.map((e) => {
@@ -158,15 +204,26 @@ export function ControlBoard() {
   const project = projects.find((p) => p.id === pid);
   const [showCurvas, setShowCurvas] = React.useState(false);
   const [curvasPlan, setCurvasPlan] = React.useState([]);
-  const [tab, setTab] = React.useState("resumen");
   const [motivosNPT, setMotivosNPT] = React.useState([]); // [{ nombre, clasificacion }]
   const [savingMotivo, setSavingMotivo] = React.useState(null);
+  const [insumos, setInsumos] = React.useState(null); // null = cargando / sin consultar
 
-  // Filtros
-  const [filtersOpen, setFiltersOpen] = React.useState(false);
-  const [fechaDesde, setFechaDesde]   = React.useState("");
-  const [fechaHasta, setFechaHasta]   = React.useState("");
-  const [etapasActivas, setEtapasActivas] = React.useState(new Set()); // Set de nombre_etapa
+  // Pestaña y filtros viven en la URL: se pueden compartir y sobreviven al recargar.
+  const [params, setParams] = useSearchParams();
+  const setParam = React.useCallback((cambios) => {
+    setParams((prev) => {
+      const next = new URLSearchParams(prev);
+      Object.entries(cambios).forEach(([k, v]) => { if (v) next.set(k, v); else next.delete(k); });
+      return next;
+    }, { replace: true });
+  }, [setParams]);
+  const tab = params.get("tab") || "resumen";
+  const setTab = (t) => setParam({ tab: t === "resumen" ? "" : t });
+  const fechaDesde = params.get("desde") || "";
+  const fechaHasta = params.get("hasta") || "";
+  const etapasParam = params.get("etapas") || "";
+  const etapasActivas = React.useMemo(() => new Set(etapasParam ? etapasParam.split("|") : []), [etapasParam]);
+  const [filtersOpen, setFiltersOpen] = React.useState(() => !!(fechaDesde || fechaHasta || etapasParam));
 
   React.useEffect(() => {
     if (!pid) return;
@@ -186,6 +243,17 @@ export function ControlBoard() {
   React.useEffect(() => {
     getMotivosNPT().then(setMotivosNPT).catch(() => {});
   }, []);
+
+  // Recursos planificados de todas las etapas (solo al abrir la pestaña Recursos)
+  const idsEtapas = (project?._raw?.etapas || []).map((e) => e.ID).filter(Boolean).join(",");
+  React.useEffect(() => {
+    if (tab !== "recursos" || !idsEtapas) return;
+    let vivo = true;
+    getInsumosByEtapas(idsEtapas.split(","))
+      .then((data) => { if (vivo) setInsumos(data); })
+      .catch(() => { if (vivo) setInsumos([]); });
+    return () => { vivo = false; };
+  }, [tab, idsEtapas]);
 
   const clasificacionMap = React.useMemo(() => {
     const m = {};
@@ -239,14 +307,12 @@ export function ControlBoard() {
     : fechaDesde ? `desde el ${fmtCorta(fechaDesde)}` : fechaHasta ? `hasta el ${fmtCorta(fechaHasta)}` : "";
 
   const toggleEtapa = (nombre) => {
-    setEtapasActivas((prev) => {
-      const next = new Set(prev);
-      if (next.has(nombre)) next.delete(nombre); else next.add(nombre);
-      return next;
-    });
+    const next = new Set(etapasActivas);
+    if (next.has(nombre)) next.delete(nombre); else next.add(nombre);
+    setParam({ etapas: [...next].join("|") });
   };
 
-  const clearFilters = () => { setFechaDesde(""); setFechaHasta(""); setEtapasActivas(new Set()); };
+  const clearFilters = () => setParam({ desde: "", hasta: "", etapas: "" });
 
   const diasConCargaProyecto = d.diasConCarga || new Set();
 
@@ -264,11 +330,56 @@ export function ControlBoard() {
 
   const TABS = [
     { id: "resumen",    label: "Resumen",    icon: "gauge"     },
-    { id: "etapas",     label: "Etapas",     icon: "layers"    },
+    { id: "avance",     label: "Avance",     icon: "layers"    },
     { id: "produccion", label: "Producción", icon: "chart"     },
     { id: "recursos",   label: "Recursos",   icon: "resources" },
     { id: "npt",        label: "NPT",        icon: "alert"     },
+    ...(isAdmin ? [{ id: "certificacion", label: "Certificación", icon: "money" }] : []),
   ];
+  const tabActiva = TABS.some((t) => t.id === tab) ? tab : "resumen";
+
+  // ── KPIs del resumen ──
+  const hoy = hoyISO();
+  const curvaRef = curvasPlan.find((c) => (c.PuntosCurva || []).length > 0) || null;
+  const planHoy = curvaRef ? planEnFecha(curvaRef.PuntosCurva, hoy) : null;
+  const desvio = planHoy != null ? Math.round((totalPct - planHoy) * 10) / 10 : null;
+  const nptHsPeriodo = Math.round(d.npt.reduce((s, n) => s + n.horas, 0) * 10) / 10;
+  const kpis = [
+    { id: "avance", lbl: "Avance real", val: `${totalPct}%`, sub: `${d.etapasFin}/${d.etapasPlan} etapas completas`, onClick: () => setTab("avance") },
+    planHoy != null
+      ? { id: "plan", lbl: "Plan a hoy", val: `${Math.round(planHoy * 10) / 10}%`, sub: curvaRef.nombre, onClick: () => setShowCurvas(true) }
+      : { id: "plan", lbl: "Plan a hoy", val: "—", sub: "Cargá una curva planificada", onClick: () => setShowCurvas(true) },
+    desvio != null && {
+      id: "desvio", lbl: "Desvío", val: `${desvio > 0 ? "+" : ""}${desvio.toLocaleString("es-AR")} pp`,
+      sub: desvio >= 0 ? "Adelantada respecto al plan" : "Atrasada respecto al plan",
+      tone: desvio >= 0 ? "ok" : desvio > -5 ? "warn" : "bad",
+    },
+    {
+      id: "fin", lbl: "Fin estimado",
+      val: d.diasRestantes === 0 ? "Completa" : d.fechaFin ? fmtCorta(d.fechaFin) : "—",
+      sub: d.diasRestantes ? `~${d.diasRestantes} días corridos` : d.diasRestantes === 0 ? "Obra al 100%" : "Sin avances para proyectar",
+      onClick: () => setTab("avance"),
+    },
+    {
+      id: "ultima", lbl: "Última carga",
+      val: d.ultimaCarga ? fmtCorta(d.ultimaCarga) : "—",
+      sub: d.diasSinCarga == null ? "Sin partes" : d.diasSinCarga === 0 ? "Hoy" : `Hace ${d.diasSinCarga} día${d.diasSinCarga !== 1 ? "s" : ""}`,
+      tone: d.diasSinCarga > 3 ? "warn" : undefined,
+      onClick: () => navigate(`/proyectos/${encodeURIComponent(pid)}/historial`),
+    },
+    {
+      id: "revisar", lbl: "Sin revisar", val: String(d.sinRevisar ?? 0),
+      sub: d.sinRevisar ? "Partes pendientes de revisión" : "Todo revisado",
+      tone: d.sinRevisar ? "warn" : "ok",
+      onClick: () => navigate(`/proyectos/${encodeURIComponent(pid)}/historial?estado=${encodeURIComponent("SIN REVISAR")}`),
+    },
+    {
+      id: "npt", lbl: hasFilters ? "NPT del filtro" : "NPT", val: `${nptHsPeriodo.toLocaleString("es-AR")} hs`,
+      sub: d.npt.length ? `${d.npt.length} motivo${d.npt.length !== 1 ? "s" : ""}` : "Sin registros",
+      tone: nptHsPeriodo > 0 ? "warn" : undefined,
+      onClick: () => setTab("npt"),
+    },
+  ].filter(Boolean);
 
   return (
     <div className="fade-in">
@@ -277,7 +388,7 @@ export function ControlBoard() {
       <div className="board-tabs-row">
         <div className="board-tabs">
           {TABS.map((t) => (
-            <button key={t.id} className={clsx("board-tab", tab === t.id && "on")} onClick={() => setTab(t.id)}>
+            <button key={t.id} className={clsx("board-tab", tabActiva === t.id && "on")} onClick={() => setTab(t.id)}>
               <Icon name={t.icon} size={15} />{t.label}
             </button>
           ))}
@@ -300,7 +411,7 @@ export function ControlBoard() {
             <div className="bf-group">
               <label className="bf-label">Período</label>
               <DateRangePicker size="sm" from={fechaDesde} to={fechaHasta} marks={diasConCargaProyecto}
-                onChange={({ from, to }) => { setFechaDesde(from); setFechaHasta(to); }} />
+                onChange={({ from, to }) => setParam({ desde: from, hasta: to })} />
             </div>
 
             {/* Etapas */}
@@ -339,7 +450,7 @@ export function ControlBoard() {
       )}
 
       <div className="board-grid">
-        {(tab === "resumen" || tab === "etapas") && (d.etapasSinTotal > 0 || (d.sumIncidencias > 0 && Math.abs(d.sumIncidencias - 100) > 0.05)) && (
+        {(tabActiva === "resumen" || tabActiva === "avance") && (d.etapasSinTotal > 0 || (d.sumIncidencias > 0 && Math.abs(d.sumIncidencias - 100) > 0.05)) && (
           <div className="board-alerts col-12" role="status">
             {d.etapasSinTotal > 0 && (
               <div className="board-alert">
@@ -368,7 +479,20 @@ export function ControlBoard() {
         )}
 
         {/* ── Tab: Resumen ── */}
-        {tab === "resumen" && <>
+        {tabActiva === "resumen" && <>
+        <div className="board-kpis col-12">
+          {kpis.map((k) => {
+            const Tag = k.onClick ? "button" : "div";
+            return (
+              <Tag key={k.id} type={k.onClick ? "button" : undefined} className={clsx("board-kpi", k.tone && `bk-${k.tone}`, k.onClick && "bk-link")} onClick={k.onClick}>
+                <span className="bk-lbl">{k.lbl}</span>
+                <span className="bk-val">{k.val}</span>
+                <span className="bk-sub" title={k.sub}>{k.sub}</span>
+              </Tag>
+            );
+          })}
+        </div>
+
         <section className="card col-4">
           <div className="card-head">
             <div className="ch-icon"><Icon name="gauge" size={20} /></div>
@@ -399,18 +523,22 @@ export function ControlBoard() {
         </section>
 
         {(() => {
-          const isValidDate = (v) => v && !isNaN(new Date(v + "T00:00:00").getTime());
-          const realMap = Object.fromEntries((d.curve || []).filter((p) => isValidDate(p.iso)).map((p) => [p.iso, p.real]));
+          // Eje de tiempo real: la distancia entre puntos respeta los días transcurridos
+          const iso10 = (v) => String(v || "").slice(0, 10);
+          const realMap = Object.fromEntries((d.curve || []).filter((p) => isoATs(p.iso) != null).map((p) => [p.iso, p.real]));
           const planDates = new Set();
-          curvasPlan.forEach((c) => (c.PuntosCurva || []).forEach((p) => { if (isValidDate(p.fecha)) planDates.add(p.fecha); }));
+          curvasPlan.forEach((c) => (c.PuntosCurva || []).forEach((p) => { if (isoATs(iso10(p.fecha)) != null) planDates.add(iso10(p.fecha)); }));
           const allDates = Array.from(new Set([...Object.keys(realMap), ...planDates])).sort();
-          const planMaps = curvasPlan.map((c) => Object.fromEntries((c.PuntosCurva || []).map((p) => [p.fecha, Number(p.avance)])));
+          const planMaps = curvasPlan.map((c) => Object.fromEntries((c.PuntosCurva || []).map((p) => [iso10(p.fecha), Number(p.avance)])));
           const mergedData = allDates.map((dt) => {
-            const row = { d: fmtD(dt), Real: realMap[dt] ?? undefined };
+            const row = { t: isoATs(dt), Real: realMap[dt] ?? undefined };
             curvasPlan.forEach((c, i) => { row[c.nombre] = planMaps[i][dt] ?? undefined; });
             return row;
           });
           const hasData = mergedData.length > 0;
+          const tHoy = isoATs(hoy);
+          const tMin = hasData ? Math.min(mergedData[0].t, tHoy) : tHoy;
+          const tMax = hasData ? Math.max(mergedData.at(-1).t, tHoy) : tHoy;
           return (
             <section className="card col-8">
               <div className="card-head">
@@ -450,9 +578,11 @@ export function ControlBoard() {
                         </linearGradient>
                       </defs>
                       <CartesianGrid stroke={GRID} vertical={false} />
-                      <XAxis dataKey="d" tick={AXIS} axisLine={false} tickLine={false} />
+                      <XAxis dataKey="t" type="number" scale="time" domain={[tMin, tMax]} tickFormatter={tsAFecha} tick={AXIS} axisLine={false} tickLine={false} minTickGap={24} />
                       <YAxis tick={AXIS} axisLine={false} tickLine={false} unit="%" width={42} domain={[0, 100]} />
-                      <Tooltip content={<ChartTip unit="%" />} />
+                      <Tooltip content={<ChartTip unit="%" fmtLabel={tsAFecha} />} />
+                      <ReferenceLine x={tHoy} stroke="rgba(255,255,255,0.35)" strokeDasharray="3 3"
+                        label={{ value: "Hoy", position: "insideTopLeft", fontSize: 11, fill: "#cfc7b6", offset: 6 }} />
                       {curvasPlan.map((c, i) => (
                         <Area key={c.id} type="monotone" dataKey={c.nombre} stroke={CURVE_COLORS[i % CURVE_COLORS.length]} strokeWidth={2} strokeDasharray="5 4" fill="none" dot={{ r: 3, fill: CURVE_COLORS[i % CURVE_COLORS.length] }} connectNulls />
                       ))}
@@ -465,13 +595,11 @@ export function ControlBoard() {
           );
         })()}
 
-        {isAdmin && <CertificacionCard etapas={project.etapas} />}
-
         <ActividadHeatmap diasConCarga={diasConCargaProyecto} className="col-12" />
         </>}
 
         {/* ── Tab: Etapas ── */}
-        {tab === "etapas" && <>
+        {tabActiva === "avance" && <>
         <section className="card col-12">
           <div className="card-head">
             <div className="ch-icon"><Icon name="layers" size={20} /></div>
@@ -506,8 +634,8 @@ export function ControlBoard() {
                     </div>
                   );
                 }} cursor={{ fill: "rgba(255,255,255,0.04)" }} />
-                <ReferenceLine x={100} stroke="#e2493b" strokeDasharray="5 3" strokeWidth={1.5}
-                  label={{ value: "100%", position: "insideTopRight", fontSize: 11, fill: "#e2493b", fontWeight: "bold", offset: 6 }} />
+                <ReferenceLine x={100} stroke="rgba(255,255,255,0.35)" strokeDasharray="5 3" strokeWidth={1.5}
+                  label={{ value: "Meta 100%", position: "insideTopRight", fontSize: 11, fill: "#cfc7b6", offset: 6 }} />
                 <RBar dataKey="Ejecutado" radius={[0, 6, 6, 0]} barSize={18} label={{ position: "right", fontSize: 11, fill: "#cfc7b6", formatter: (v) => `${v}%` }}>
                   {stageData.map((d, i) => <Cell key={i} fill={d.color} />)}
                 </RBar>
@@ -516,41 +644,7 @@ export function ControlBoard() {
           </div>
         </section>
 
-        <section className="card col-6">
-          <div className="card-head">
-            <div className="ch-icon"><Icon name="gauge" size={20} /></div>
-            <div>
-              <h2>Velocidad de avance</h2>
-              <div className="ch-sub">% de obra aportado en cada día con carga · promedio {(d.promedioPorCarga ?? 0).toLocaleString("es-AR")}% por día con carga</div>
-            </div>
-          </div>
-          <div className="chart-box" style={{ height: 220 }}>
-            {d.velocity.length === 0 ? (
-              <div className="chart-empty">Sin datos suficientes.</div>
-            ) : (
-              <ResponsiveContainer width="100%" height="100%">
-                <LineChart data={d.velocity} margin={{ top: 8, right: 16, left: -14, bottom: 0 }}>
-                  <defs>
-                    <linearGradient id="velColor" x1="0" y1="0" x2="1" y2="0">
-                      <stop offset="0%" stopColor="#5b9fd4" /><stop offset="100%" stopColor="#a98bd6" />
-                    </linearGradient>
-                  </defs>
-                  <CartesianGrid stroke={GRID} vertical={false} />
-                  <XAxis dataKey="d" tick={AXIS} axisLine={false} tickLine={false} />
-                  <YAxis tick={AXIS} axisLine={false} tickLine={false} width={38} unit="%" />
-                  <Tooltip content={<ChartTip unit="%" />} />
-                  {d.promedioPorCarga > 0 && (
-                    <ReferenceLine y={d.promedioPorCarga} stroke="rgba(231,177,58,0.5)" strokeDasharray="4 3"
-                      label={{ value: `Prom. ${d.promedioPorCarga}%`, position: "insideTopRight", fontSize: 11, fill: "var(--gold-2)" }} />
-                  )}
-                  <Line type="monotone" dataKey="Velocidad" stroke="url(#velColor)" strokeWidth={2.5} dot={{ r: 4, fill: "#5b9fd4", strokeWidth: 0 }} activeDot={{ r: 5 }} />
-                </LineChart>
-              </ResponsiveContainer>
-            )}
-          </div>
-        </section>
-
-        <section className="card col-6">
+        <section className="card col-12">
           <div className="card-head">
             <div className="ch-icon"><Icon name="target" size={20} /></div>
             <div>
@@ -589,7 +683,7 @@ export function ControlBoard() {
         </>}
 
         {/* ── Tab: Recursos ── */}
-        {tab === "recursos" && <>
+        {tabActiva === "recursos" && <>
         <section className="card col-7">
           <div className="card-head">
             <div className="ch-icon"><Icon name="clock" size={20} /></div>
@@ -622,7 +716,7 @@ export function ControlBoard() {
         <section className="card col-5">
           <div className="card-head">
             <div className="ch-icon"><Icon name="resources" size={20} /></div>
-            <div><h2>Recursos</h2><div className="ch-sub">Distribución en obra</div></div>
+            <div><h2>Recursos registrados</h2><div className="ch-sub">Personas y equipos distintos que aparecen en los partes{hasFilters ? " · filtrado" : ""}</div></div>
           </div>
           <div className="gauge-split">
             <div className="chart-box gauge-wrap" style={{ height: 220 }}>
@@ -650,10 +744,66 @@ export function ControlBoard() {
             </div>
           </div>
         </section>
+
+        {(() => {
+          const nombrePorId = Object.fromEntries((raw?.etapas || []).map((e) => [String(e.ID), e.nombre_etapa]));
+          const lista = (insumos || []).filter((i) => !etapasActivas.size || etapasActivas.has(nombrePorId[String(i.ID_Etapa)]));
+          const grupos = Object.fromEntries(agruparPorTipo(lista).map((g) => [g.tipo, g]));
+          const registrado = {
+            personal: { val: d.recursos.personas, txt: `${d.recursos.personas} persona${d.recursos.personas !== 1 ? "s" : ""} · ${fmt(d.recursos.horasPersonal)} hs` },
+            maquina: { val: d.recursos.maquinas, txt: `${d.recursos.maquinas} equipo${d.recursos.maquinas !== 1 ? "s" : ""} · ${fmt(d.recursos.horasMaquinas)} hs` },
+            material: null,
+          };
+          return (
+            <section className="card col-12">
+              <div className="card-head">
+                <div className="ch-icon"><Icon name="inbox" size={20} /></div>
+                <div><h2>Planificado vs. registrado</h2><div className="ch-sub">Recursos planificados en las etapas y lo que efectivamente aparece en los partes{hasFilters ? " · filtrado" : ""}</div></div>
+              </div>
+              {insumos == null ? (
+                <div className="state-empty">Cargando planificación…</div>
+              ) : (
+                <div className="pvr-grid">
+                  {["personal", "maquina", "material"].map((tipo) => {
+                    const cfg = TIPOS_INSUMO[tipo];
+                    const g = grupos[tipo];
+                    const reg = registrado[tipo];
+                    return (
+                      <div key={tipo} className="pvr-col">
+                        <div className="pvr-head"><Icon name={cfg.icon} size={15} /> {cfg.plural}</div>
+                        <div className="pvr-row">
+                          <span className="pvr-lbl">Planificado</span>
+                          {g ? (
+                            <ul className="pvr-items">
+                              {g.items.slice(0, 6).map((i) => (
+                                <li key={i.id}><span>{i.nombre}</span><b>{i.cantidad ? `${fmt(Number(i.cantidad))} ${i.unidad || ""}` : "—"}</b></li>
+                              ))}
+                              {g.items.length > 6 && <li className="pvr-mas">y {g.items.length - 6} más</li>}
+                            </ul>
+                          ) : <span className="pvr-vacio">Sin planificar</span>}
+                        </div>
+                        <div className="pvr-row">
+                          <span className="pvr-lbl">Registrado en partes</span>
+                          {reg ? <span className="pvr-reg">{reg.txt}</span> : <span className="pvr-vacio">Los partes no registran materiales</span>}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+          );
+        })()}
+        </>}
+
+        {/* ── Tab: Certificación (solo administradores) ── */}
+        {tabActiva === "certificacion" && isAdmin && <>
+          <CertificacionCard etapas={d.etapas} />
+          <CertMensual datos={d.certificacionMensual} />
         </>}
 
         {/* ── Tab: Producción ── */}
-        {tab === "produccion" && <>
+        {tabActiva === "produccion" && <>
         {(() => {
           const faseKeys = Array.from(new Set(d.daily.flatMap((item) => Object.keys(item).filter((k) => k !== "d" && k !== "iso" && k !== "_det"))));
           const faseColor = (key) => { const et = d.etapas.find((e) => e.tag === key || e.name === key); return et?.color || PALETTE[faseKeys.indexOf(key) % PALETTE.length]; };
@@ -686,10 +836,50 @@ export function ControlBoard() {
             </section>
           );
         })()}
+
+        <section className="card col-12">
+          <div className="card-head">
+            <div className="ch-icon"><Icon name="gauge" size={20} /></div>
+            <div>
+              <h2>Velocidad de avance</h2>
+              <div className="ch-sub">% de obra aportado por día corrido · los días sin carga quedan en cero · promedio {(d.promedioPorCarga ?? 0).toLocaleString("es-AR")}% por día con carga</div>
+            </div>
+          </div>
+          <div className="chart-box" style={{ height: 230 }}>
+            {d.velocidadDiaria.length === 0 ? (
+              <div className="chart-empty">Sin datos suficientes.</div>
+            ) : (
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={d.velocidadDiaria} margin={{ top: 8, right: 16, left: -14, bottom: 0 }} barCategoryGap="18%">
+                  <CartesianGrid stroke={GRID} vertical={false} />
+                  <XAxis dataKey="d" tick={AXIS} axisLine={false} tickLine={false} minTickGap={16} />
+                  <YAxis tick={AXIS} axisLine={false} tickLine={false} width={38} unit="%" />
+                  <Tooltip cursor={{ fill: "rgba(255,255,255,0.04)" }} content={({ active, payload, label }) => {
+                    if (!active || !payload?.length) return null;
+                    const r = payload[0].payload;
+                    return (
+                      <div className="rc-tip">
+                        <div className="t">{label}</div>
+                        {r.conCarga
+                          ? <div className="r"><span className="d" style={{ background: "#5b9fd4" }} />Aporte<b>{fmt(r.Velocidad)}%</b></div>
+                          : <div className="r">Sin carga</div>}
+                      </div>
+                    );
+                  }} />
+                  {d.promedioPorCarga > 0 && (
+                    <ReferenceLine y={d.promedioPorCarga} stroke="rgba(231,177,58,0.5)" strokeDasharray="4 3"
+                      label={{ value: `Prom. ${d.promedioPorCarga}%`, position: "insideTopRight", fontSize: 11, fill: "#e7b13a" }} />
+                  )}
+                  <RBar dataKey="Velocidad" fill="#5b9fd4" radius={[3, 3, 0, 0]} maxBarSize={22} />
+                </BarChart>
+              </ResponsiveContainer>
+            )}
+          </div>
+        </section>
         </>}
 
         {/* ── Tab: NPT ── */}
-        {tab === "npt" && (() => {
+        {tabActiva === "npt" && (() => {
           const totalHs = d.npt.reduce((s, n) => s + n.horas, 0);
           const peor = d.npt[0];
           const nptClasificado = d.npt.map((n) => ({ ...n, clasificacion: clasificacionMap[n.motivo] || "sin_clasificar" }));

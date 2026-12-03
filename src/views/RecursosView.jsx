@@ -1,4 +1,5 @@
 import React from 'react';
+import { Paginador } from '../ui/Paginador.jsx';
 import { Icon, clsx } from '../components.jsx';
 import { Select } from '../ui/Select.jsx';
 import {
@@ -198,6 +199,8 @@ function Modal({ title, onClose, children, onSave, saving }) {
   );
 }
 
+const POR_PAGINA = 25;
+
 /* ── Tab Personal ───────────────────────────────────────────────────── */
 const PERSONAL_EMPTY = { nombre: "", apellido: "", puesto: "", legajo: "", centro_costo: "" };
 
@@ -208,6 +211,7 @@ function TabPersonal() {
   const [form, setForm] = React.useState(PERSONAL_EMPTY);
   const [saving, setSaving] = React.useState(false);
   const [search, setSearch] = React.useState("");
+  const [pagina, setPagina] = React.useState(1);
   const [confirmDel, setConfirmDel] = React.useState(null);
   const [importOpen, setImportOpen] = React.useState(false);
 
@@ -256,6 +260,11 @@ function TabPersonal() {
     return !q || [p.apellido, p.nombre, p.puesto, p.legajo, p.centro_costo].some((v) => v?.toLowerCase().includes(q));
   });
 
+  const totalPaginas = Math.max(1, Math.ceil(filtered.length / POR_PAGINA));
+  const pag = Math.min(pagina, totalPaginas);
+  const visibles = filtered.slice((pag - 1) * POR_PAGINA, pag * POR_PAGINA);
+  const irA = (n) => { setPagina(n); document.querySelector(".rec-table-outer")?.scrollIntoView({ behavior: "smooth", block: "start" }); };
+
   const f = (k) => (e) => setForm((prev) => ({ ...prev, [k]: e.target.value }));
 
   return (
@@ -264,7 +273,7 @@ function TabPersonal() {
         <div className="rec-toolbar">
           <div className="rec-search">
             <Icon name="search" size={15} />
-            <input className="rec-search-input" placeholder="Buscar…" value={search} onChange={(e) => setSearch(e.target.value)} />
+            <input className="rec-search-input" placeholder="Buscar…" value={search} onChange={(e) => { setSearch(e.target.value); setPagina(1); }} />
           </div>
           <div className="row-c gap-8">
             <button className="btn btn-cream btn-sm" onClick={() => setImportOpen(true)}>
@@ -294,9 +303,9 @@ function TabPersonal() {
               </tr>
             </thead>
             <tbody>
-              {filtered.map((p) => (
+              {visibles.map((p) => (
                 <tr key={p.id}>
-                  <td className="fw">{p.apellido}</td>
+                  <td className="fw">{p.apellido}{p.activo === false && <span className="pill pill-dim pill-sm rec-inactivo">Inactivo</span>}</td>
                   <td>{p.nombre}</td>
                   <td><span className="pill pill-dim pill-neutral">{p.puesto || "—"}</span></td>
                   <td className="mono">{p.legajo || "—"}</td>
@@ -311,6 +320,7 @@ function TabPersonal() {
           </table>
         </div>
       )}
+      {!loading && <Paginador pagina={pag} total={filtered.length} porPagina={POR_PAGINA} onChange={irA} />}
       </div>
 
       {modal && (
@@ -375,6 +385,7 @@ function TabVehiculos() {
   const [form, setForm] = React.useState(VEHICULO_EMPTY);
   const [saving, setSaving] = React.useState(false);
   const [search, setSearch] = React.useState("");
+  const [pagina, setPagina] = React.useState(1);
   const [confirmDel, setConfirmDel] = React.useState(null);
   const [importOpen, setImportOpen] = React.useState(false);
 
@@ -423,6 +434,11 @@ function TabVehiculos() {
     return !q || [v.interno, v.dominio, v.familia, v.subfamilia].some((x) => x?.toLowerCase().includes(q));
   });
 
+  const totalPaginas = Math.max(1, Math.ceil(filtered.length / POR_PAGINA));
+  const pag = Math.min(pagina, totalPaginas);
+  const visibles = filtered.slice((pag - 1) * POR_PAGINA, pag * POR_PAGINA);
+  const irA = (n) => { setPagina(n); document.querySelector(".rec-table-outer")?.scrollIntoView({ behavior: "smooth", block: "start" }); };
+
   const f = (k) => (e) => setForm((prev) => ({ ...prev, [k]: e.target.value }));
 
   return (
@@ -431,7 +447,7 @@ function TabVehiculos() {
         <div className="rec-toolbar">
           <div className="rec-search">
             <Icon name="search" size={15} />
-            <input className="rec-search-input" placeholder="Buscar…" value={search} onChange={(e) => setSearch(e.target.value)} />
+            <input className="rec-search-input" placeholder="Buscar…" value={search} onChange={(e) => { setSearch(e.target.value); setPagina(1); }} />
           </div>
           <div className="row-c gap-8">
             <button className="btn btn-cream btn-sm" onClick={() => setImportOpen(true)}>
@@ -460,7 +476,7 @@ function TabVehiculos() {
               </tr>
             </thead>
             <tbody>
-              {filtered.map((v) => (
+              {visibles.map((v) => (
                 <tr key={v.id}>
                   <td className="fw mono">{v.interno}</td>
                   <td className="mono">{v.dominio || "—"}</td>
@@ -476,6 +492,7 @@ function TabVehiculos() {
           </table>
         </div>
       )}
+      {!loading && <Paginador pagina={pag} total={filtered.length} porPagina={POR_PAGINA} onChange={irA} />}
       </div>
 
       {modal && (

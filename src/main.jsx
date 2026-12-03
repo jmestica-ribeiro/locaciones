@@ -10,6 +10,8 @@ import { installExitAnimations } from './ui/motion.js';
 import { installTouchHelpers } from './ui/touch.js';
 import './styles/calendar.css';
 import './styles/tablero.css';
+import './styles/parte.css';
+import './styles/etapas-grid.css';
 import './styles/tablet.css';
 
 installExitAnimations();

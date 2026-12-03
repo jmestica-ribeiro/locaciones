@@ -1,0 +1,58 @@
+/* ── Grilla de etapas (Configuración del proyecto) ─────────────────────────── */
+.eg-tbl { width: 100%; min-width: 860px; border-collapse: collapse; font-size: var(--text-callout); }
+.eg-tbl th {
+  text-align: left; font-weight: 600; font-size: var(--text-micro); letter-spacing: .06em; text-transform: uppercase;
+  color: var(--ink-3); padding: 8px 6px; border-bottom: 1px solid var(--line-strong); white-space: nowrap;
+}
+.eg-tbl td { padding: 0; border-bottom: 1px solid var(--line); border-right: 1px solid var(--line); height: 36px; }
+.eg-tbl td:last-child, .eg-tbl th:last-child { border-right: 0; }
+.eg-tbl input {
+  width: 100%; height: 36px; padding: 0 8px; border: 0; border-radius: 0; background: transparent;
+  color: var(--ink); font: inherit; outline: none;
+}
+.eg-tbl input:focus { background: var(--surface-2); box-shadow: inset 0 0 0 2px var(--gold); }
+.eg-tbl input:disabled { color: var(--ink-3); }
+.eg-tbl tbody tr:hover td { background: rgba(255,255,255,0.02); }
+
+.eg-idx { width: 36px; text-align: center; color: var(--ink-3); font-size: var(--text-caption); }
+.eg-nombre { min-width: 260px; }
+.eg-fase { width: 150px; }
+.eg-um { width: 70px; }
+.eg-num { width: 110px; text-align: right; }
+.eg-num input { text-align: right; font-variant-numeric: tabular-nums; }
+.eg-calc { padding: 0 10px !important; color: var(--ink-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.eg-acc { width: 1%; white-space: nowrap; padding: 0 4px !important; }
+
+/* Celda cambiada sin guardar: marca dorada en el borde */
+.eg-tbl td.eg-dirty { box-shadow: inset 3px 0 0 var(--gold); background: rgba(231,177,58,0.06); }
+.eg-tbl td.eg-bad { box-shadow: inset 0 0 0 1px var(--red); background: rgba(226,73,59,0.1); }
+.eg-tbl tr.eg-new .eg-idx { color: var(--gold); }
+.eg-tbl tr.eg-del td { opacity: .45; }
+.eg-tbl tr.eg-del input { text-decoration: line-through; }
+
+.eg-tbl tfoot td { border-bottom: 0; border-right: 0; padding: 6px; height: auto; }
+.eg-tot { font-weight: 700; padding: 6px 10px !important; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.eg-tot-ok { color: var(--green); }
+.eg-tot-warn { color: var(--gold-2); }
+.eg-tot-bad { color: var(--red); }
+
+.eg-ayuda { margin: 10px 20px 0; font-size: var(--text-caption); color: var(--ink-3); }
+.eg-ayuda kbd {
+  font: inherit; font-size: 11px; padding: 1px 5px; border: 1px solid var(--line-strong); background: var(--surface-2); color: var(--ink-2);
+}
+
+/* Barra de guardado: queda pegada abajo mientras haya cambios */
+.eg-bar {
+  position: sticky; bottom: 0; z-index: 2; display: flex; align-items: center; gap: 8px;
+  margin-top: 12px; padding: 10px 20px; border-top: 1px solid var(--line-strong); background: var(--surface);
+}
+.eg-bar.on { border-top-color: var(--gold); box-shadow: 0 -8px 20px rgba(0,0,0,0.25); }
+.eg-bar-info { margin-right: auto; font-size: var(--text-callout); color: var(--ink-2); }
+.eg-bar.on .eg-bar-info { color: var(--ink); font-weight: 600; }
+.eg-bar-err { color: var(--red); font-weight: 600; }
+
+@media (max-width: 640px) {
+  .eg-bar { flex-wrap: wrap; padding: 10px 12px; }
+  .eg-bar-info { width: 100%; }
+  .eg-ayuda { margin: 10px 12px 0; }
+}
