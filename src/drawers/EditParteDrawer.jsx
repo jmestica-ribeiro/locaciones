@@ -1,5 +1,6 @@
 import React from 'react';
 import { RecursoPicker } from '../ui/RecursoPicker.jsx';
+import { RecursosElegidos } from '../ui/RecursosElegidos.jsx';
 import { Icon, clsx, fmt } from '../components.jsx';
 import { Select } from '../ui/Select.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
@@ -14,29 +15,7 @@ const NPT_MOTIVOS = [
   "Permisos / habilitaciones", "Otro",
 ];
 
-function RecursoRow({ r, onUpdateHoras, onRemove }) {
-  return (
-    <div className={clsx("rec-selected-row", r.tipo_recurso === "vehiculo" ? "veh" : "per")}>
-      <Icon name={r.tipo_recurso === "vehiculo" ? "truck" : "user"} size={13} />
-      <span className="rec-sel-nombre">{r.detalle_recurso}</span>
-      <div className="rec-sel-horas">
-        <input
-          className="rec-sel-hs-input"
-          inputMode="decimal"
-          placeholder="hs"
-          value={r._horas ?? r.total_hs ?? ""}
-          onChange={(e) => onUpdateHoras(r.id, e.target.value.replace(",", "."))}
-        />
-        <span className="rec-sel-hs-unit">hs</span>
-      </div>
-      <button className="rec-sel-remove" onClick={() => onRemove(r.id)}>
-        <Icon name="x" size={11} />
-      </button>
-    </div>
-  );
-}
-
-function AvanceEditor({ av, etapas, onUpdate, onDelete, onUpdateRecurso, onRemoveRecurso, onAddRecurso, poolPersonal, poolVehiculos, isAdmin }) {
+function AvanceEditor({ av, etapas, onUpdate, onDelete, onUpdateRecurso, onRemoveRecurso, onAddRecurso, poolPersonal, poolVehiculos, isAdmin, ceco }) {
   const [showNPT, setShowNPT] = React.useState(!!av.motivo_npt);
   const [showAddRec, setShowAddRec] = React.useState(false);
   const [recTab, setRecTab] = React.useState("vehiculo");
@@ -138,15 +117,17 @@ function AvanceEditor({ av, etapas, onUpdate, onDelete, onUpdateRecurso, onRemov
 
       {/* Recursos */}
       <div className="ep-recursos">
-        {(av.Recursos || []).length > 0 && (
-          <div className="rec-selected-list mb-2">
-            {(av.Recursos || []).map((r) => (
-              <RecursoRow key={r.id} r={r}
-                onUpdateHoras={(id, val) => onUpdateRecurso(av.id, id, val)}
-                onRemove={(id) => onRemoveRecurso(av.id, id)} />
-            ))}
-          </div>
-        )}
+        <div className="mb-2">
+          <RecursosElegidos
+            items={(av.Recursos || []).map((r) => ({
+              key: r.id, tipo: r.tipo_recurso, nombre: r.detalle_recurso,
+              horas: r._horas ?? (r.total_hs != null ? String(r.total_hs) : ""),
+              meta: r.tipo_recurso === "personal" ? r.puesto : [r.familia, r.subfamilia].filter(Boolean).join(" / "),
+            }))}
+            onHoras={(id, val) => onUpdateRecurso(av.id, id, val)}
+            onQuitar={(id) => onRemoveRecurso(av.id, id)}
+          />
+        </div>
         <button className="btn btn-ghost btn-sm" onClick={() => setShowAddRec((v) => !v)}>
           <Icon name="plus" size={13} /> Agregar recurso
         </button>
@@ -167,6 +148,9 @@ function AvanceEditor({ av, etapas, onUpdate, onDelete, onUpdateRecurso, onRemov
               seleccionados={new Set((av.Recursos || []).map((r) => r._poolId))}
               onToggle={(item) => !yaAgregado(item.id) && addRecurso(item)}
               soloAgregar
+              vacio={recTab === "vehiculo"
+                ? (ceco ? `No hay equipos activos asignados al centro de costo ${ceco}.` : "Esta locación no tiene centro de costo: sin él no se pueden ofrecer equipos.")
+                : undefined}
             />
           </div>
         )}
@@ -372,6 +356,7 @@ export function EditParteDrawer({ parte, project, onClose, onSaved }) {
                 onRemoveRecurso={removeRecursoLocal}
                 onAddRecurso={addRecursoLocal}
                 isAdmin={isAdmin}
+                ceco={project.ceco}
                 poolPersonal={poolPersonal}
                 poolVehiculos={poolVehiculos}
               />

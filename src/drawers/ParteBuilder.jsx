@@ -7,6 +7,7 @@ import { cacheGet, cacheSet } from '../db.js';
 import { FotosUploader } from '../components/FotosUploader.jsx';
 import { DatePicker } from '../ui/DatePicker.jsx';
 import { RecursoPicker } from '../ui/RecursoPicker.jsx';
+import { RecursosElegidos } from '../ui/RecursosElegidos.jsx';
 import { todayISO, toISO, addDays } from '../ui/fechas.js';
 
 const NPT_MOTIVOS = [
@@ -24,7 +25,7 @@ const newAvance = () => ({
 });
 
 /* ── Selector de recursos por tipo ──────────────────────────── */
-function RecursosSelector({ recursos, onChange, poolPersonal, poolVehiculos }) {
+function RecursosSelector({ recursos, onChange, poolPersonal, poolVehiculos, ceco }) {
   const [tab, setTab] = React.useState("vehiculo");
 
   const pool = tab === "vehiculo" ? poolVehiculos : poolPersonal;
@@ -48,7 +49,7 @@ function RecursosSelector({ recursos, onChange, poolPersonal, poolVehiculos }) {
   };
 
   const updHoras = (id, horas) => {
-    onChange(recursos.map((r) => r.id === id ? { ...r, horas } : r));
+    onChange((prev) => prev.map((r) => r.id === id ? { ...r, horas } : r));
   };
 
   const countVehiculos = recursos.filter((r) => r.tipo === "vehiculo").length;
@@ -91,38 +92,19 @@ function RecursosSelector({ recursos, onChange, poolPersonal, poolVehiculos }) {
         pool={pool}
         seleccionados={new Set(recursos.map((r) => r.id))}
         onToggle={toggle}
+        vacio={tab === "vehiculo"
+          ? (ceco ? `No hay equipos activos asignados al centro de costo ${ceco}.` : "Esta locación no tiene centro de costo: sin él no se pueden ofrecer equipos.")
+          : undefined}
       />
 
-      {recursos.length > 0 && (
-        <div className="rec-selected-list">
-          {recursos.map((r) => (
-            <div key={r.id} className={clsx("rec-selected-row", r.tipo === "vehiculo" ? "veh" : "per")}>
-              <Icon name={r.tipo === "vehiculo" ? "truck" : "user"} size={13} />
-              <span className="rec-sel-nombre">
-                {r.nombre}
-                {(r.puesto || r.familia) && (
-                  <span className="rec-sel-meta">
-                    {r.tipo === "personal" ? r.puesto : [r.familia, r.subfamilia].filter(Boolean).join(" / ")}
-                  </span>
-                )}
-              </span>
-              <div className="rec-sel-horas">
-                <input
-                  className="rec-sel-hs-input"
-                  inputMode="decimal"
-                  placeholder="hs"
-                  value={r.horas}
-                  onChange={(e) => updHoras(r.id, e.target.value.replace(",", "."))}
-                />
-                <span className="rec-sel-hs-unit">hs</span>
-              </div>
-              <button className="rec-sel-remove" onClick={() => onChange(recursos.filter((x) => x.id !== r.id))}>
-                <Icon name="x" size={11} />
-              </button>
-            </div>
-          ))}
-        </div>
-      )}
+      <RecursosElegidos
+        items={recursos.map((r) => ({
+          key: r.id, tipo: r.tipo, nombre: r.nombre, horas: r.horas,
+          meta: r.tipo === "personal" ? r.puesto : [r.familia, r.subfamilia].filter(Boolean).join(" / "),
+        }))}
+        onHoras={updHoras}
+        onQuitar={(id) => onChange(recursos.filter((x) => x.id !== id))}
+      />
     </div>
   );
 }
@@ -134,6 +116,7 @@ export function ParteBuilder({ project, onClose, onSave }) {
   const [fecha, setFecha] = React.useState(hoy);
   const listaRef = React.useRef(null);
   const [avances, setAvances] = React.useState([newAvance()]);
+  const [plegados, setPlegados] = React.useState(() => new Set()); // ids de avances colapsados
   const [obs, setObs] = React.useState("");
   const [fotos, setFotos] = React.useState([]);
   const [step, setStep] = React.useState(1);
@@ -167,7 +150,10 @@ export function ParteBuilder({ project, onClose, onSave }) {
   const etapaById = (id) => project.etapas.find((e) => e.id === id);
 
   const upd = (id, patch) => setAvances((a) => a.map((x) => x.id === id ? { ...x, ...patch } : x));
+  const togglePlegado = (id) => setPlegados((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const addAvance = () => {
+    // Los anteriores se colapsan y queda abierto solo el nuevo
+    setPlegados(new Set(avances.map((a) => a.id)));
     setAvances((a) => [...a, newAvance()]);
     // Llevar la vista a la tarjeta nueva
     requestAnimationFrame(() => {
@@ -197,7 +183,12 @@ export function ParteBuilder({ project, onClose, onSave }) {
   const allValid = avances.every(avValid);
 
   const next = () => {
-    if (!allValid) { setShowErr(true); return; }
+    if (!allValid) {
+      setShowErr(true);
+      // Abrir los avances incompletos para que se vea qué falta
+      setPlegados((s) => new Set([...s].filter((id) => avValid(avances.find((a) => a.id === id) || {}))));
+      return;
+    }
     setShowErr(false);
     setStep(2);
   };
@@ -247,7 +238,9 @@ export function ParteBuilder({ project, onClose, onSave }) {
           <div className="pb-steps">
             <span className={clsx("pb-step", step === 1 && "on")}>1 · Avances</span>
             <span className="pb-step-sep" />
-            <span className={clsx("pb-step", step === 2 && "on")}>2 · Resumen</span>
+            <span className={clsx("pb-step", step === 2 && "on")}>2 · Cierre del día</span>
+            <span className="pb-step-sep" />
+            <span className={clsx("pb-step", step === 3 && "on")}>3 · Resumen</span>
           </div>
           <button className="icon-btn" onClick={onClose}><Icon name="x" size={18} /></button>
         </div>
@@ -279,17 +272,35 @@ export function ParteBuilder({ project, onClose, onSave }) {
                   const et = etapaById(av.etapaId);
                   const invalid = showErr && !avValid(av);
                   const restante = et && et.total > 0 && av.valor !== "" ? et.total - et.done - Number(av.valor) : null;
+                  const plegado = plegados.has(av.id);
+                  const nVeh = av.recursos.filter((r) => r.tipo === "vehiculo").length;
+                  const nPer = av.recursos.filter((r) => r.tipo === "personal").length;
+                  const sinHoras = av.recursos.filter((r) => r.horas === "" || r.horas == null).length;
                   return (
-                    <div className={clsx("av-card", invalid && "bad")} key={av.id}>
-                      {/* Encabezado: número, qué se está cargando y quitar */}
+                    <div className={clsx("av-card", invalid && "bad", plegado && "plegado")} key={av.id}>
+                      {/* Encabezado: número, qué se está cargando, plegar y quitar */}
                       <div className="av-card-head">
-                        <span className="av-num">{i + 1}</span>
-                        <div className="av-card-title">
-                          <b>{et ? et.name : av.npt ? "Solo tiempo no productivo" : "Elegí la etapa"}</b>
-                          {et
-                            ? <span>{[av.fase, et.total > 0 ? `${fmt(et.done)} de ${fmt(et.total)} ${et.unit} ejecutado` : null].filter(Boolean).join(" · ")}</span>
-                            : <span>Fase y etapa del trabajo realizado</span>}
-                        </div>
+                        <button type="button" className="av-head-btn" onClick={() => togglePlegado(av.id)}
+                          aria-expanded={!plegado} title={plegado ? "Mostrar el avance" : "Colapsar el avance"}>
+                          <span className="av-num">{i + 1}</span>
+                          <div className="av-card-title">
+                            <b>{et ? et.name : av.npt ? "Solo tiempo no productivo" : "Elegí la etapa"}</b>
+                            {plegado ? (
+                              <div className="av-resumen">
+                                {et && Number(av.valor) > 0 && <span className="av-rs av-rs-cant">+{fmt(Number(av.valor))} {et.unit}</span>}
+                                {av.npt && <span className="av-rs av-rs-npt"><Icon name="alert" size={12} /> NPT {av.npt.horas ? `${fmt(Number(av.npt.horas))} hs` : ""}{av.npt.motivo ? ` · ${av.npt.motivo}` : ""}</span>}
+                                {nVeh > 0 && <span className="av-rs"><Icon name="truck" size={12} /> {nVeh} equipo{nVeh !== 1 ? "s" : ""}</span>}
+                                {nPer > 0 && <span className="av-rs"><Icon name="user" size={12} /> {nPer} persona{nPer !== 1 ? "s" : ""}</span>}
+                                {sinHoras > 0 && <span className="av-rs av-rs-warn">{sinHoras} sin horas</span>}
+                                {!avValid(av) && <span className="av-rs av-rs-bad">Incompleto</span>}
+                                {av.desc && <span className="av-rs av-rs-desc">{av.desc}</span>}
+                              </div>
+                            ) : et
+                              ? <span>{[av.fase, et.total > 0 ? `${fmt(et.done)} de ${fmt(et.total)} ${et.unit} ejecutado` : null].filter(Boolean).join(" · ")}</span>
+                              : <span>Fase y etapa del trabajo realizado</span>}
+                          </div>
+                          <Icon name={plegado ? "chevDown" : "chevUp"} size={16} className="av-chev" />
+                        </button>
                         {avances.length > 1 && (
                           <button type="button" className="av-del" onClick={() => delAvance(av.id)} title="Quitar este avance" aria-label={`Quitar avance ${i + 1}`}>
                             <Icon name="trash" size={15} />
@@ -297,7 +308,7 @@ export function ParteBuilder({ project, onClose, onSave }) {
                         )}
                       </div>
 
-                      <div className="av-body">
+                      {!plegado && <div className="av-body">
                         <div className="av-grid">
                           <div className="av-field">
                             <label>Fase</label>
@@ -386,11 +397,13 @@ export function ParteBuilder({ project, onClose, onSave }) {
                         {/* Selector de recursos */}
                         <RecursosSelector
                           recursos={av.recursos}
-                          onChange={(r) => upd(av.id, { recursos: r })}
+                          onChange={(r) => setAvances((lista) => lista.map((x) => x.id === av.id
+                            ? { ...x, recursos: typeof r === "function" ? r(x.recursos) : r } : x))}
                           poolPersonal={poolPersonal}
                           poolVehiculos={poolVehiculos}
+                          ceco={project.ceco}
                         />
-                      </div>
+                      </div>}
                     </div>
                   );
                 })}
@@ -399,10 +412,32 @@ export function ParteBuilder({ project, onClose, onSave }) {
               <button type="button" className="add-av-btn" onClick={addAvance}>
                 <Icon name="plus" size={16} /> Agregar otro avance
               </button>
+            </div>
 
+            <div className="pb-foot">
+              {showErr && !allValid && (
+                <span className="foot-err">
+                  <Icon name="alert" size={15} /> Completá Etapa y un avance &gt; 0 en cada fila, o marcá NPT con motivo y horas para un día sin ítems
+                </span>
+              )}
+              <div className="pb-foot-actions">
+                <button className="btn btn-cream" onClick={onClose}>Cancelar</button>
+                <button className="btn btn-gold" onClick={next}>
+                  Siguiente <Icon name="chevR" size={16} />
+                </button>
+              </div>
+            </div>
+          </>
+        )}
+
+        {/* ── Paso 2: Cierre del día ── */}
+        {step === 2 && (
+          <>
+            <div className="pb-body">
               <div className="pb-sec-title">
                 <span>Cierre del día</span>
               </div>
+              <p className="pb-paso-ayuda">Ambos son opcionales: si no hay nada para agregar, seguí al resumen.</p>
 
               <div className="pb-cierre">
                 <div className="pb-obs">
@@ -423,23 +458,20 @@ export function ParteBuilder({ project, onClose, onSave }) {
             </div>
 
             <div className="pb-foot">
-              {showErr && !allValid && (
-                <span className="foot-err">
-                  <Icon name="alert" size={15} /> Completá Etapa y un avance &gt; 0 en cada fila, o marcá NPT con motivo y horas para un día sin ítems
-                </span>
-              )}
               <div className="pb-foot-actions">
-                <button className="btn btn-cream" onClick={onClose}>Cancelar</button>
-                <button className="btn btn-gold" onClick={next}>
-                  Siguiente <Icon name="chevR" size={16} />
+                <button className="btn btn-cream" onClick={() => setStep(1)}>
+                  <Icon name="chevL" size={16} /> Volver
+                </button>
+                <button className="btn btn-gold" onClick={() => setStep(3)}>
+                  {obs.trim() || fotos.length ? "Siguiente" : "Omitir y seguir"} <Icon name="chevR" size={16} />
                 </button>
               </div>
             </div>
           </>
         )}
 
-        {/* ── Paso 2: Resumen ── */}
-        {step === 2 && (
+        {/* ── Paso 3: Resumen ── */}
+        {step === 3 && (
           <>
             <div className="pb-body">
               <div className="resumen-head">
@@ -509,6 +541,12 @@ export function ParteBuilder({ project, onClose, onSave }) {
                   {obs}
                 </div>
               )}
+              {fotos.length > 0 && (
+                <div className="resumen-obs">
+                  <div className="ch-sub text-muted">Fotos</div>
+                  {fotos.length} foto{fotos.length !== 1 ? "s" : ""} adjunta{fotos.length !== 1 ? "s" : ""}
+                </div>
+              )}
 
               <div className="resumen-note">
                 <Icon name="cloud" size={16} /> Al guardar, el parte queda en el <b>buzón sin conexión</b> hasta sincronizar.
@@ -517,7 +555,7 @@ export function ParteBuilder({ project, onClose, onSave }) {
 
             <div className="pb-foot">
               <div className="pb-foot-actions">
-                <button className="btn btn-cream" onClick={() => setStep(1)}>
+                <button className="btn btn-cream" onClick={() => setStep(2)}>
                   <Icon name="chevL" size={16} /> Volver
                 </button>
                 <button className="btn btn-gold" onClick={guardar}>

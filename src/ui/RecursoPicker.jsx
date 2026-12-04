@@ -21,30 +21,79 @@ const datos = (tipo, r) => tipo === "vehiculo"
     buscar: [r.apellido, r.nombre, r.puesto, r.legajo],
   };
 
-const sinTildes = (s) => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+const sinTildes = (s) => String(s ?? "").normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 
-export function RecursoPicker({ tipo, pool, seleccionados, onToggle, soloAgregar = false }) {
+export function RecursoPicker({ tipo, pool, seleccionados, onToggle, soloAgregar = false, vacio }) {
   const [q, setQ] = useState("");
+  const [familia, setFamilia] = useState("");
+  const [subfamilia, setSubfamilia] = useState("");
+  const esVeh = tipo === "vehiculo";
 
   const items = useMemo(() => pool
     .map((r) => ({ r, ...datos(tipo, r) }))
     .map((x) => ({ ...x, texto: sinTildes(x.buscar.join(" ")) }))
     .sort((a, b) => a.titulo.localeCompare(b.titulo, "es")), [pool, tipo]);
 
+  // Filtros de familia / subfamilia (solo equipos). Cada opción muestra cuántos equipos tiene;
+  // las subfamilias dependen de la familia elegida.
+  const SIN = "(Sin dato)";
+  const fam = (r) => r.familia || SIN;
+  const sub = (r) => r.subfamilia || SIN;
+  const opciones = (lista, campo) => {
+    const n = new Map();
+    for (const r of lista) n.set(campo(r), (n.get(campo(r)) || 0) + 1);
+    return [...n.entries()].sort((a, b) => (a[0] === SIN) - (b[0] === SIN) || a[0].localeCompare(b[0], "es"))
+      .map(([v, c]) => ({ value: v, n: c }));
+  };
+  const optsFamilia = esVeh ? opciones(pool, fam) : [];
+  const optsSubfamilia = esVeh ? opciones(familia ? pool.filter((r) => fam(r) === familia) : pool, sub) : [];
+
   const terminos = sinTildes(q).split(/\s+/).filter(Boolean);
-  const visibles = terminos.length ? items.filter((x) => terminos.every((t) => x.texto.includes(t))) : items;
+  const filtrados = items.filter(({ r }) =>
+    (!familia || fam(r) === familia) && (!subfamilia || sub(r) === subfamilia));
+  const visibles = terminos.length ? filtrados.filter((x) => terminos.every((t) => x.texto.includes(t))) : filtrados;
+  const hayFiltro = terminos.length > 0 || !!familia || !!subfamilia;
+  const limpiar = () => { setQ(""); setFamilia(""); setSubfamilia(""); };
   const nSel = pool.filter((r) => seleccionados.has(r.id)).length;
 
   if (!pool.length) {
     return (
       <div className="rec-pool-empty">
-        Todavía no hay {tipo === "vehiculo" ? "vehículos" : "personal"} dados de alta en el sistema.
+        {vacio || `Todavía no hay ${tipo === "vehiculo" ? "vehículos" : "personal"} dados de alta en el sistema.`}
       </div>
     );
   }
 
+  const chip = (activo, onClick, texto, n, key) => (
+    <button key={key} type="button" className={clsx("rp-fchip", activo && "on")} aria-pressed={activo} onClick={onClick}>
+      {texto}{n != null && <span className="rp-fn">{n}</span>}
+    </button>
+  );
+
   return (
     <div className="rp">
+      {esVeh && optsFamilia.length > 1 && (
+        <div className="rp-filtros">
+          <div className="rp-frow">
+            <span className="rp-flbl"><Icon name="filter" size={13} /> Familia</span>
+            <div className="rp-fchips">
+              {chip(!familia, () => { setFamilia(""); setSubfamilia(""); }, "Todas", pool.length, "_todas")}
+              {optsFamilia.map((o) => chip(familia === o.value,
+                () => { setFamilia(familia === o.value ? "" : o.value); setSubfamilia(""); }, o.value, o.n, o.value))}
+            </div>
+          </div>
+          {familia && optsSubfamilia.length > 1 && (
+            <div className="rp-frow rp-frow-sub">
+              <span className="rp-flbl">Subfamilia</span>
+              <div className="rp-fchips">
+                {chip(!subfamilia, () => setSubfamilia(""), "Todas", null, "_todas")}
+                {optsSubfamilia.map((o) => chip(subfamilia === o.value,
+                  () => setSubfamilia(subfamilia === o.value ? "" : o.value), o.value, o.n, o.value))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
       <div className="rp-head">
         <div className="rec-search-wrap rp-search">
           <Icon name="search" size={13} />
@@ -61,13 +110,16 @@ export function RecursoPicker({ tipo, pool, seleccionados, onToggle, soloAgregar
           )}
         </div>
         <span className="rp-count">
-          {terminos.length ? `${visibles.length} de ${pool.length}` : `${pool.length} ${tipo === "vehiculo" ? "vehículos" : "personas"}`}
+          {hayFiltro ? `${visibles.length} de ${pool.length}` : `${pool.length} ${esVeh ? "equipos" : "personas"}`}
           {nSel > 0 && <b> · {nSel} elegido{nSel !== 1 ? "s" : ""}</b>}
         </span>
       </div>
 
       {visibles.length === 0 ? (
-        <div className="rec-pool-empty">Sin resultados para “{q}”.</div>
+        <div className="rec-pool-empty">
+          Ningún {esVeh ? "equipo" : "resultado"} coincide con {q ? `“${q}”` : "los filtros"}.{" "}
+          <button type="button" className="link-btn" onClick={limpiar}>Limpiar</button>
+        </div>
       ) : (
         <div className="rp-list" role="group" aria-label={tipo === "vehiculo" ? "Vehículos" : "Personal"}>
           {visibles.map(({ r, titulo, meta }) => {
