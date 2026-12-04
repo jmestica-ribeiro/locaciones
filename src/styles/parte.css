@@ -271,3 +271,41 @@
   .pb-step { padding: 4px 8px; font-size: 11px; }
   .pb-step-sep { width: 10px; }
 }
+
+/* Proyección de la etapa mientras se carga la cantidad: tarjeta oscura destacada */
+.av-proy {
+  padding: 14px 16px 12px; background: var(--surface); color: var(--ink);
+  border-left: 4px solid var(--gold); box-shadow: 0 6px 18px rgba(42,38,32,0.18);
+}
+.av-proy-bar { position: relative; display: flex; height: 12px; background: rgba(255,255,255,0.1); overflow: hidden; margin-bottom: 12px; }
+.av-proy-bar span { display: block; height: 100%; transition: width .25s ease; }
+.av-proy-bar .b-done { background: #8a8170; }
+.av-proy-bar .b-otros { background: rgba(231,177,58,0.55); }
+.av-proy-bar .b-este { background: var(--gold-2); box-shadow: 0 0 10px rgba(242,196,81,0.6); }
+
+.av-proy-stats { display: grid; grid-template-columns: 1fr 1.4fr 1fr; gap: 14px; align-items: end; }
+.av-proy-stats > div { display: flex; flex-direction: column; min-width: 0; }
+.av-proy-stats span { font-size: 10.5px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); }
+.av-proy-stats b { font-family: var(--font-display); font-size: 18px; font-weight: 700; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+.av-proy-stats small { font-size: 12px; color: var(--ink-2); }
+
+/* El dato principal: en cuánto queda la etapa */
+.av-proy .st-quedaria { padding: 6px 12px; background: rgba(231,177,58,0.12); border: 1px solid rgba(231,177,58,0.35); }
+.av-proy .st-quedaria span { color: var(--gold-2); }
+.av-proy .st-quedaria b { font-size: 26px; color: var(--gold-2); line-height: 1.1; }
+.av-proy .st-quedaria small { color: var(--ink); font-weight: 600; }
+.av-proy .st-falta b { font-size: 20px; }
+
+.av-proy.full { border-left-color: var(--green); }
+.av-proy.full .st-falta b, .av-proy.full .st-falta span { color: var(--green); }
+.av-proy.full .av-proy-bar .b-este { background: var(--green); box-shadow: none; }
+.av-proy.over { border-left-color: var(--red); }
+.av-proy.over .st-falta b, .av-proy.over .st-falta span { color: #ff7a6b; }
+.av-proy.over .av-proy-bar .b-este { background: var(--red); box-shadow: none; }
+.av-proy-nota { margin: 10px 0 0; font-size: 12px; color: var(--ink-2); }
+
+@media (max-width: 640px) {
+  .av-proy-stats { grid-template-columns: 1fr 1fr; }
+  .av-proy .st-quedaria { grid-column: 1 / -1; order: -1; }
+}
+

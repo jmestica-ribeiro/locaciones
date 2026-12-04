@@ -271,7 +271,14 @@ export function ParteBuilder({ project, onClose, onSave }) {
                 {avances.map((av, i) => {
                   const et = etapaById(av.etapaId);
                   const invalid = showErr && !avValid(av);
-                  const restante = et && et.total > 0 && av.valor !== "" ? et.total - et.done - Number(av.valor) : null;
+                  // Proyección de la etapa con lo cargado en este parte (incluye otros avances
+                  // del mismo parte sobre la misma etapa). Se muestra siempre, aunque el campo esté vacío.
+                  const esteValor = Number(av.valor) || 0;
+                  const otrosEnParte = et ? avances.filter((x) => x.id !== av.id && x.etapaId === av.etapaId)
+                    .reduce((acc, x) => acc + (Number(x.valor) || 0), 0) : 0;
+                  const quedaria = et ? (Number(et.done) || 0) + otrosEnParte + esteValor : 0;
+                  const falta = et && et.total > 0 ? et.total - quedaria : null;
+                  const pct = (v) => (et && et.total > 0 ? Math.round((v / et.total) * 1000) / 10 : null);
                   const plegado = plegados.has(av.id);
                   const nVeh = av.recursos.filter((r) => r.tipo === "vehiculo").length;
                   const nPer = av.recursos.filter((r) => r.tipo === "personal").length;
@@ -337,13 +344,6 @@ export function ParteBuilder({ project, onClose, onSave }) {
                               />
                               {et?.unit && <span className="av-unit">{et.unit}</span>}
                             </div>
-                            {restante != null && (
-                              <span className={clsx("av-restante", restante < 0 && "over")}>
-                                {restante < 0
-                                  ? `+${fmt(Math.abs(restante))} ${et.unit} sobre el total`
-                                  : `Quedan ${fmt(restante)} ${et.unit}`}
-                              </span>
-                            )}
                           </div>
                           <div className="av-field">
                             <label>Descripción <span className="av-opc">(opcional)</span></label>
@@ -355,6 +355,44 @@ export function ParteBuilder({ project, onClose, onSave }) {
                             />
                           </div>
                         </div>
+
+                        {et && (
+                          <div className={clsx("av-proy", falta != null && falta < -0.0001 && "over", falta != null && Math.abs(falta) < 0.0001 && "full")}>
+                            {et.total > 0 && (
+                              <div className="av-proy-bar" aria-hidden="true">
+                                <span className="b-done" style={{ width: `${Math.min(100, pct(Number(et.done) || 0))}%` }} />
+                                <span className="b-otros" style={{ width: `${Math.max(0, Math.min(100, pct((Number(et.done) || 0) + otrosEnParte)) - Math.min(100, pct(Number(et.done) || 0)))}%` }} />
+                                <span className="b-este" style={{ width: `${Math.max(0, Math.min(100, pct(quedaria)) - Math.min(100, pct((Number(et.done) || 0) + otrosEnParte)))}%` }} />
+                              </div>
+                            )}
+                            <div className="av-proy-stats">
+                              <div>
+                                <span>Ejecutado hasta hoy</span>
+                                <b>{fmt(Number(et.done) || 0)} {et.unit}</b>
+                                {et.total > 0 && <small>{pct(Number(et.done) || 0)}%</small>}
+                              </div>
+                              <div className="st-quedaria">
+                                <span>Con este parte quedaría en</span>
+                                <b>{fmt(quedaria)} {et.unit}</b>
+                                {et.total > 0 && <small>{pct(quedaria)}% de {fmt(et.total)} {et.unit}</small>}
+                              </div>
+                              <div className="st-falta">
+                                {falta == null ? (
+                                  <><span>Total de la etapa</span><b>Sin total cargado</b></>
+                                ) : falta < -0.0001 ? (
+                                  <><span>Excede el total por</span><b>{fmt(-falta)} {et.unit}</b></>
+                                ) : Math.abs(falta) < 0.0001 ? (
+                                  <><span>Falta</span><b>✓ Etapa completa</b></>
+                                ) : (
+                                  <><span>Falta</span><b>{fmt(falta)} {et.unit}</b>{et.total > 0 && <small>{pct(falta)}%</small>}</>
+                                )}
+                              </div>
+                            </div>
+                            {otrosEnParte > 0 && (
+                              <p className="av-proy-nota">Incluye {fmt(otrosEnParte)} {et.unit} de otro avance de este mismo parte.</p>
+                            )}
+                          </div>
+                        )}
 
                         {/* NPT */}
                         <button
