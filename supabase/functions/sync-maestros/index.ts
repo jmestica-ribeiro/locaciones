@@ -1,4 +1,4 @@
-// Sincroniza ListadoPersonal (desde `empleados`) y ListadoVehiculos, cada una desde su propio proyecto
+// Sincroniza ListadoPersonal (desde `empleados`) y ListadoVehiculos (desde `dw_equipos_por_cc`), cada una desde su propio proyecto
 // de Supabase (personal y flota viven en sistemas distintos).
 //
 // Corre una vez por día (pg_cron, ver supabase/sync_maestros_cron.sql) y también se
@@ -34,11 +34,16 @@ type Fila = Record<string, unknown>;
 // destino:  nombre de la tabla acá
 // columnas: columna de acá → columna del origen (cambialas si allá se llaman distinto)
 // claves:   columnas de acá para enlazar en la primera corrida registros cargados a mano
-// activoOrigen: (opcional) columna booleana del origen; si es false, el registro queda
-//               inactivo acá y, si todavía no existía, no se trae (ex empleados)
+// activoOrigen: (opcional) columna del origen que indica si está activo: booleana (false =
+//               baja) o de texto si se indica valorActivo. Inactivo => queda inactivo acá y,
+//               si todavía no existía, no se trae.
+// unaPorClave:  (opcional) el origen trae varias filas por registro (historial): se queda
+//               con la más reciente según `masReciente`.
 type Cfg = {
   proyecto: string; origen: string; destino: string; idOrigen: string;
-  columnas: Record<string, string>; claves: string[]; activoOrigen?: string;
+  columnas: Record<string, string>; claves: string[]; activoOrigen?: string; valorActivo?: string;
+  unaPorClave?: { clave: string; masReciente: string };
+  perfil?: string[]; // columnas del origen a resumir en el dryRun (valores más frecuentes)
 };
 const TABLAS: Cfg[] = [
   {
@@ -52,11 +57,22 @@ const TABLAS: Cfg[] = [
   },
   {
     proyecto: "ORIGEN_VEHICULOS",
-    origen: "ListadoVehiculos",
+    origen: "dw_equipos_por_cc",
     destino: "ListadoVehiculos",
-    idOrigen: "id",
-    columnas: { interno: "interno", dominio: "dominio", familia: "familia", subfamilia: "subfamilia" },
+    // La tabla es un historial de asignaciones a centros de costo (varias filas por equipo):
+    // se toma la asignación vigente (fecha_desde más reciente) y el equipo se identifica por interno.
+    idOrigen: "interno",
+    unaPorClave: { clave: "interno", masReciente: "fecha_desde" },
+    columnas: {
+      interno: "interno", dominio: "patente",
+      familia: "marca_nombre",      // Camiones, Flota Liviana, Maquinarias…
+      subfamilia: "modelo_nombre",  // Camionetas, Tractor, Motoniveladoras…
+      centro_costo: "centro_costo", // define en qué locación se ofrece
+    },
     claves: ["interno", "dominio"],
+    activoOrigen: "estado",
+    valorActivo: "Activo",
+    perfil: ["estado", "centro_costo", "marca_nombre", "modelo_nombre"],
   },
 ];
 
@@ -75,22 +91,85 @@ async function leerTodo(cli: SupabaseClient, tabla: string): Promise<Fila[]> {
   }
 }
 
+// Tipo de la clave del origen (nunca el valor), para diagnosticar lecturas vacías
+function tipoClave(key: string) {
+  if (key.startsWith("sb_secret_")) return "secret";
+  if (key.startsWith("sb_publishable_")) return "publishable (no alcanza: la RLS no deja leer)";
+  try {
+    const rol = JSON.parse(atob(key.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")))?.role;
+    return rol === "service_role" ? "service_role (JWT)" : `JWT con rol "${rol}" (no alcanza si hay RLS)`;
+  } catch { return "desconocido"; }
+}
+
+// Tablas que expone la API del origen y cuántas filas ve esta clave en cada una
+async function tablasDelOrigen(url: string, key: string) {
+  const headers: Record<string, string> = { apikey: key, ...(key.startsWith("sb_") ? {} : { Authorization: `Bearer ${key}` }) };
+  const base = url.replace(/\/$/, "");
+  const res = await fetch(`${base}/rest/v1/`, { headers });
+  if (!res.ok) return { error: `HTTP ${res.status} al listar tablas` };
+  const spec = await res.json().catch(() => null);
+  const nombres = Object.keys(spec?.definitions || {}).sort();
+  const filas: Record<string, number | string> = {};
+  await Promise.all(nombres.slice(0, 60).map(async (t) => {
+    const r = await fetch(`${base}/rest/v1/${encodeURIComponent(t)}?select=*&limit=1`, { headers: { ...headers, Prefer: "count=exact" } });
+    filas[t] = r.ok ? Number(r.headers.get("content-range")?.split("/")[1] ?? 0) : `HTTP ${r.status}`;
+  }));
+  return { filas };
+}
+
+const esActivo = (cfg: Cfg, r: Fila) => {
+  if (!cfg.activoOrigen) return true;
+  const v = r[cfg.activoOrigen];
+  return cfg.valorActivo != null
+    ? String(v ?? "").trim().toLowerCase() === cfg.valorActivo.toLowerCase()
+    : v !== false;
+};
+
 const norm = (v: unknown) => (v == null ? "" : String(v).trim().toUpperCase());
 const igual = (a: unknown, b: unknown) => (a ?? null) === (b ?? null) || String(a ?? "") === String(b ?? "");
 
-async function sincronizarTabla(origen: SupabaseClient, local: SupabaseClient, cfg: Cfg, dryRun: boolean) {
+async function sincronizarTabla(origen: SupabaseClient, local: SupabaseClient, cfg: Cfg, dryRun: boolean, url: string, key: string) {
   const ahora = new Date().toISOString();
-  const [remotas, locales] = await Promise.all([leerTodo(origen, cfg.origen), leerTodo(local, cfg.destino)]);
+  const [leidas, locales] = await Promise.all([
+    leerTodo(origen, cfg.origen).catch(async (e) => {
+      // Tabla inexistente en el origen: se informan las que sí hay, para corregir `origen`
+      if (!/could not find the table/i.test(String(e?.message))) throw e;
+      const diag = await tablasDelOrigen(url, key).catch(() => null) as { filas?: Record<string, unknown> } | null;
+      const lista = diag?.filas ? Object.entries(diag.filas).map(([t, n]) => `${t} (${n})`).join(", ") : "no se pudieron listar";
+      throw new Error(`en el proyecto de origen no existe la tabla "${cfg.origen}". Tablas disponibles (filas): ${lista}`);
+    }),
+    leerTodo(local, cfg.destino),
+  ]);
+
+  // Historial en el origen: una fila por clave, la más reciente
+  let remotas = leidas;
+  if (cfg.unaPorClave && leidas.length) {
+    const { clave, masReciente } = cfg.unaPorClave;
+    const porClave = new Map<string, Fila>();
+    for (const r of leidas) {
+      const k = String(r[clave] ?? "").trim();
+      if (!k) continue;
+      const prev = porClave.get(k);
+      if (!prev || String(r[masReciente] ?? "") >= String(prev[masReciente] ?? "")) porClave.set(k, r);
+    }
+    remotas = [...porClave.values()];
+  }
 
   // Si el origen viene vacío lo más probable es un error de configuración o permisos:
   // no se desactiva nada.
-  if (remotas.length === 0) {
-    return { tabla: cfg.destino, origen: 0, nuevos: 0, actualizados: 0, desactivados: 0, aviso: "El origen no devolvió filas: no se modificó nada." };
+  if (leidas.length === 0) {
+    let diagnostico: unknown = null;
+    try { diagnostico = await tablasDelOrigen(url, key); } catch (e) { diagnostico = { error: String(e) }; }
+    return {
+      tabla: cfg.destino, origen: 0, nuevos: 0, actualizados: 0, desactivados: 0,
+      aviso: `"${cfg.origen}" no devolvió filas: no se modificó nada.`,
+      clave: tipoClave(key), tablasOrigen: diagnostico,
+    };
   }
 
   // Si alguna columna configurada no existe en el origen, no se escribe nada: se pisarían
   // datos de acá con vacíos. Se informan las columnas reales para ajustar `columnas`.
-  const columnasOrigen = Object.keys(remotas[0]);
+  const columnasOrigen = Object.keys(leidas[0]);
   const faltantes = [cfg.idOrigen, ...Object.values(cfg.columnas), ...(cfg.activoOrigen ? [cfg.activoOrigen] : [])]
     .filter((c) => !columnasOrigen.includes(c));
   if (faltantes.length) {
@@ -120,7 +199,7 @@ async function sincronizarTabla(origen: SupabaseClient, local: SupabaseClient, c
       // Las columnas de acá son texto: objetos o listas del origen se guardan como JSON
       datos[dest] = v == null ? null : typeof v === "object" ? JSON.stringify(v) : String(v);
     }
-    const activoRem = cfg.activoOrigen ? r[cfg.activoOrigen] !== false : true;
+    const activoRem = esActivo(cfg, r);
 
     let actual = porOrigenId.get(oid);
     if (!actual) {
@@ -167,13 +246,37 @@ async function sincronizarTabla(origen: SupabaseClient, local: SupabaseClient, c
     const v = remotas.find((r) => r[orig] != null)?.[orig];
     tipos[`${dest} ← ${orig}`] = v == null ? "siempre vacío" : Array.isArray(v) ? "lista" : typeof v;
   }
-  const activosOrigen = cfg.activoOrigen ? remotas.filter((r) => r[cfg.activoOrigen!] !== false).length : remotas.length;
+  const activosOrigen = remotas.filter((r) => esActivo(cfg, r)).length;
+
+  // Perfil de datos (solo dryRun): valores más frecuentes y repetidos, para ajustar el mapeo
+  let perfil: Record<string, unknown> | undefined;
+  if (dryRun && cfg.perfil?.length) {
+    const top = (col: string) => {
+      const m = new Map<string, number>();
+      for (const r of remotas) { const k = r[col] == null || r[col] === "" ? "(vacío)" : String(r[col]); m.set(k, (m.get(k) || 0) + 1); }
+      const orden = [...m.entries()].sort((a, b) => b[1] - a[1]);
+      return { distintos: orden.length, top: Object.fromEntries(orden.slice(0, 15)) };
+    };
+    const repetidos = (col: string) => {
+      const m = new Map<string, number>();
+      for (const r of remotas) if (r[col] != null && r[col] !== "") m.set(String(r[col]), (m.get(String(r[col])) || 0) + 1);
+      return { distintos: m.size, conRepeticion: [...m.values()].filter((n) => n > 1).length };
+    };
+    perfil = {
+      filasLeidas: leidas.length,
+      registrosUnicos: remotas.length,
+      [cfg.idOrigen]: repetidos(cfg.idOrigen),
+      ...Object.fromEntries(cfg.claves.map((k) => [cfg.columnas[k], repetidos(cfg.columnas[k])])),
+      ...Object.fromEntries(cfg.perfil.map((c) => [c, top(c)])),
+    };
+  }
 
   return {
     tabla: cfg.destino, origen: remotas.length, activosOrigen,
     nuevos: insertar.length, actualizados: actualizar.length,
     desactivados: desactivar.length + actualizar.filter((f) => f.activo === false).length,
     omitidosInactivos, tipos,
+    ...(perfil ? { perfil } : {}),
   };
 }
 
@@ -214,7 +317,7 @@ Deno.serve(async (req) => {
     try {
       if (!url || !key) throw new Error(`faltan los secretos ${cfg.proyecto}_URL / ${cfg.proyecto}_KEY`);
       const origen = createClient(url, key, { auth: { persistSession: false } });
-      detalle.push(await sincronizarTabla(origen, local, cfg, dryRun));
+      detalle.push(await sincronizarTabla(origen, local, cfg, dryRun, url, key));
     } catch (e) {
       const msg = `${cfg.destino}: ${e instanceof Error ? e.message : String(e)}`;
       console.error("sync-maestros:", msg);

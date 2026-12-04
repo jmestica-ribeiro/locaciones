@@ -159,6 +159,7 @@ Catálogo maestro de la flota de vehículos y maquinaria. Se usa para selecciona
 | `dominio` | text | SÍ | Patente/matrícula |
 | `familia` | text | SÍ | Categoría: `"Flota Pesada"`, `"Flota Liviana"`, `"Maquinaria"` |
 | `subfamilia` | text | SÍ | Subcategoría (ej: `"Camión volcador"`, `"Retroexcavadora"`) |
+| `centro_costo` | text | SÍ | Centro de costo de la asignación vigente del equipo (sync desde `dw_equipos_por_cc`). La carga de partes ofrece solo los equipos de `MS YPF VMLOC` o del CECO de la locación |
 | `origen_id` | text | SÍ (único) | id del registro en su proyecto de origen; lo completa la sincronización `sync-maestros`. Null = cargado a mano acá |
 | `activo` | boolean | NO (default true) | false cuando el registro ya no existe en el origen. No se borra (lo referencian partes viejos); la carga de partes no lo ofrece |
 | `sincronizado_at` | timestamptz | SÍ | Última vez que la sincronización lo vio en el origen |

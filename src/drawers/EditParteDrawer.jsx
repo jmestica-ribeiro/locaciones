@@ -5,7 +5,7 @@ import { Select } from '../ui/Select.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { updateAvance, deleteAvance, insertRecursos, deleteRecursosByAvance, getFotosByParte, uploadFoto, deleteFoto } from '../supabase.js';
 import { getPersonal, getVehiculos } from '../supabase.js';
-import { personalDeLocacion } from '../recursosLocacion.js';
+import { personalDeLocacion, vehiculosDeLocacion } from '../recursosLocacion.js';
 import { cacheGet, cacheSet } from '../db.js';
 
 const NPT_MOTIVOS = [
@@ -194,7 +194,7 @@ export function EditParteDrawer({ parte, project, onClose, onSaved }) {
       try {
         const [personal, vehiculos] = await Promise.all([getPersonal({ soloActivos: true }), getVehiculos({ soloActivos: true })]);
         setPoolPersonal(personalDeLocacion(personal, project.ceco));
-        setPoolVehiculos(vehiculos);
+        setPoolVehiculos(vehiculosDeLocacion(vehiculos, project.ceco));
         await cacheSet('personal', personal);
         await cacheSet('vehiculos', vehiculos);
       } catch {
@@ -203,7 +203,7 @@ export function EditParteDrawer({ parte, project, onClose, onSaved }) {
           cacheGet('vehiculos'),
         ]);
         if (personal) setPoolPersonal(personalDeLocacion(personal, project.ceco));
-        if (vehiculos) setPoolVehiculos(vehiculos);
+        if (vehiculos) setPoolVehiculos(vehiculosDeLocacion(vehiculos, project.ceco));
       }
     }
     loadRecursos();
