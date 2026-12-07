@@ -2,6 +2,7 @@ import React from 'react';
 import { Icon, clsx } from '../components.jsx';
 import { Select } from '../ui/Select.jsx';
 import { guardarObira, deleteObira, resolverAprobacionObira } from '../supabase.js';
+// Los correos de aviso los manda ObirasView (notificarObira) cuando el drawer avisa que se guardó.
 import {
   SECTORES, UNIDADES, ESTADOS_GESTION, ESTADO_PILL, STATUS_ANORMALIDAD, STATUS_DEFINITIVA, ISHIKAWA, ETAPAS,
   estaAprobada, ultimoEvento, progresoEtapas, errorFechaRepeticion, sumarDias, tiempoTotal,
@@ -18,8 +19,9 @@ const ISHIKAWA_ICON = {
   ishikawa_medicion: "chart",
 };
 
+// responsable: nombre visible (en obiras anteriores, texto libre); responsable_id: el usuario.
 const CAMPOS = [
-  "sector", "ubicacion", "fecha_ocurrencia", "responsable", "aprobador_id", "titulo", "detalle",
+  "sector", "ubicacion", "fecha_ocurrencia", "responsable", "responsable_id", "aprobador_id", "titulo", "detalle",
   "etapa_constructiva", "cantidad", "unidad", "estado", "accion_inmediata", "causa_raiz",
   ...ISHIKAWA.map((c) => c.key),
 ];
@@ -28,6 +30,7 @@ const REQUERIDOS = {
   sector: "Elegí el sector",
   ubicacion: "Indicá la ubicación",
   fecha_ocurrencia: "Indicá la fecha de ocurrencia",
+  responsable_id: "Elegí el responsable del ítem",
   titulo: "Escribí el título del problema",
   etapa_constructiva: "Indicá la etapa constructiva",
   cantidad: "Indicá la cantidad",
@@ -36,7 +39,7 @@ const REQUERIDOS = {
 };
 
 const vacia = () => ({
-  sector: "", ubicacion: "", fecha_ocurrencia: hoyISO(), responsable: "", aprobador_id: "", titulo: "", detalle: "",
+  sector: "", ubicacion: "", fecha_ocurrencia: hoyISO(), responsable: "", responsable_id: "", aprobador_id: "", titulo: "", detalle: "",
   etapa_constructiva: "", cantidad: "", unidad: "", estado: "En aprobación", accion_inmediata: "", causa_raiz: "",
   ...Object.fromEntries(ISHIKAWA.map((c) => [c.key, ""])),
 });
@@ -68,7 +71,8 @@ function Control({ col, value, onChange, bad }) {
   const common = { value: value ?? "", onChange: (e) => onChange(e.target.value) };
   if (col.type === "select") {
     return (
-      <Select allowEmpty invalid={bad} aria-label={col.label} value={value ?? ""} onChange={onChange} options={col.options} />
+      <Select allowEmpty searchable={col.searchable} placeholder={col.placeholder} invalid={bad} aria-label={col.label}
+        value={value ?? ""} onChange={onChange} options={col.options} />
     );
   }
   if (col.type === "textarea") {
@@ -137,6 +141,22 @@ function EtapaBand({ n, descripcion, bloqueada, children }) {
         : children && <div className="obi-sec-right">{children}</div>}
     </div>
   );
+}
+
+/**
+ * Texto de una celda de la tabla. col.fallback (select de usuarios): muestra el nombre del usuario
+ * y, si no hay o no está en la lista, el texto de ese campo (el nombre guardado, o el responsable
+ * escrito a mano en acciones anteriores a que fuera un usuario).
+ */
+function textoCelda(col, fila) {
+  const v = fila[col.key];
+  if (col.type === "date") return fmtFecha(v);
+  if (v === "" || v == null) return (col.fallback && fila[col.fallback]) || "—";
+  if (col.type === "select" && col.fallback) {
+    // Opciones { value, label } (usuarios): si no está en la lista, el nombre guardado.
+    return col.options?.find((o) => o.value === v)?.label || fila[col.fallback] || "—";
+  }
+  return String(v);
 }
 
 /* ── Lista editable (repeticiones / anormalidades / acciones definitivas) ── */
@@ -222,7 +242,7 @@ function ListaEditable({ etapa, bloqueada, descripcion, extraHead, nota, notaErr
                       <td key={c.key} className={clsx(c.wrap && "obi-wrap", !c.wrap && "obi-nowrap", err && c.type === "date" && "obi-cell-err")}
                         title={err && c.type === "date" ? err : undefined}>
                         {err && c.type === "date" && <Icon name="alert" size={13} />}
-                        {c.type === "date" ? fmtFecha(f[c.key]) : (f[c.key] === "" || f[c.key] == null ? "—" : String(f[c.key]))}
+                        {textoCelda(c, f)}
                       </td>
                     ))}
                     <td className="rec-actions">
@@ -247,10 +267,15 @@ const COLS_ANORMALIDAD = [
   { key: "status", label: "Status", type: "select", options: STATUS_ANORMALIDAD },
 ];
 
-const COLS_DEFINITIVA = [
+// El responsable de una acción definitiva es un usuario: le llega un correo cuando se la
+// asignan o cambia la fecha (send-notification-email, action notificar_obira).
+const colsDefinitiva = (usuarios) => [
   { key: "descripcion", label: "Contramedida", type: "textarea", required: true, span: 4, wrap: true },
   { key: "fecha", label: "Fecha de implementación de contramedida", type: "date" },
-  { key: "responsable", label: "Responsable", list: DL_RESPONSABLES },
+  {
+    key: "responsable_id", label: "Responsable", type: "select", options: usuarios, required: true,
+    searchable: true, placeholder: "Elegir un usuario", fallback: "responsable",
+  },
   { key: "status", label: "Status acción definitiva", type: "select", options: STATUS_DEFINITIVA },
 ];
 
@@ -267,9 +292,12 @@ export function ObiraDrawer({ obira, ubicaciones = [], responsables = [], usuari
   const envio = ultimoEvento(obira, "enviada", "reenviada");
   const rechazo = ultimoEvento(obira, "rechazada");
   const aprobacion = ultimoEvento(obira, "aprobada");
-  const opcionesAprobador = usuarios.map((u) => ({ value: u.id, label: u.nombre?.trim() || "(sin nombre)" }));
+  const opcionesUsuario = React.useMemo(
+    () => usuarios.map((u) => ({ value: u.id, label: u.nombre?.trim() || "(sin nombre)" })), [usuarios]);
+  const COLS_DEFINITIVA = React.useMemo(() => colsDefinitiva(opcionesUsuario), [opcionesUsuario]);
 
-  const [form, setForm] = React.useState(() => (obira ? desdeObira(obira) : vacia()));
+  // En una obira nueva, el responsable del ítem es por defecto quien la carga.
+  const [form, setForm] = React.useState(() => (obira ? desdeObira(obira) : { ...vacia(), responsable_id: miId || "" }));
   const [reps, setReps] = React.useState(() => conKey([...(obira?.repeticiones || [])].sort(porFecha)));
   const [anorm, setAnorm] = React.useState(() => conKey((obira?.acciones || []).filter((a) => a.tipo === "anormalidad").sort(porOrden)));
   const [defin, setDefin] = React.useState(() => conKey((obira?.acciones || []).filter((a) => a.tipo === "definitiva").sort(porOrden)));
@@ -346,11 +374,14 @@ export function ObiraDrawer({ obira, ubicaciones = [], responsables = [], usuari
 
   const accionPayload = (tipo) => (a) => ({
     id: a.id || null, tipo, descripcion: a.descripcion, fecha: a.fecha || null,
-    responsable: a.responsable, status: a.status,
+    responsable: a.responsable, responsable_id: a.responsable_id || null, status: a.status,
   });
 
   const guardar = ({ reenviar = false } = {}) => guardarObira(
-    { ...form, id: obira?.id ?? null, cantidad: Number(form.cantidad), aprobador_id: form.aprobador_id || null, reenviar },
+    {
+      ...form, id: obira?.id ?? null, cantidad: Number(form.cantidad),
+      responsable_id: form.responsable_id || null, aprobador_id: form.aprobador_id || null, reenviar,
+    },
     reps.map((r) => ({
       id: r.id || null, fecha: r.fecha,
       cantidad: r.cantidad === "" || r.cantidad == null ? null : Number(r.cantidad),
@@ -440,7 +471,8 @@ export function ObiraDrawer({ obira, ubicaciones = [], responsables = [], usuari
             <div className="obi-banner">
               <Icon name="lock" size={16} />
               <div className="obi-banner-txt">
-                Al guardar, la obira queda <b>En aprobación</b>. Las etapas 4 a 7 se habilitan cuando la apruebe el responsable de aprobación.
+                Al guardar, la obira queda <b>En aprobación</b> y le llega un correo al responsable de aprobación.
+                Las etapas 4 a 7 se habilitan cuando la apruebe.
               </div>
             </div>
           )}
@@ -517,9 +549,11 @@ export function ObiraDrawer({ obira, ubicaciones = [], responsables = [], usuari
                 <input type="date" className={clsx("input", errores.fecha_ocurrencia && "bad")}
                   value={form.fecha_ocurrencia} onChange={(e) => set("fecha_ocurrencia", e.target.value)} />
               </Campo>
-              <Campo label="Responsable ítem">
-                <input className="input" list={DL_RESPONSABLES} placeholder="Seleccionar un responsable"
-                  value={form.responsable} onChange={(e) => set("responsable", e.target.value)} />
+              <Campo label="Responsable ítem" req error={errores.responsable_id}
+                hint={!form.responsable_id && obira?.responsable ? `Cargado antes como «${obira.responsable}»: elegí el usuario` : null}>
+                <Select allowEmpty searchable invalid={!!errores.responsable_id} aria-label="Responsable ítem"
+                  placeholder="Elegir un usuario" value={form.responsable_id} onChange={(v) => set("responsable_id", v)}
+                  options={opcionesUsuario} />
               </Campo>
 
               <Campo label="Título del problema" req error={errores.titulo}>
@@ -535,7 +569,7 @@ export function ObiraDrawer({ obira, ubicaciones = [], responsables = [], usuari
                 {puedeCambiarAprobador ? (
                   <Select allowEmpty searchable invalid={!!errores.aprobador_id} aria-label="Responsable aprobación"
                     placeholder="Elegir un usuario" value={form.aprobador_id} onChange={(v) => set("aprobador_id", v)}
-                    options={opcionesAprobador} />
+                    options={opcionesUsuario} />
                 ) : (
                   <div className="input obi-input-ro">{obira.aprobador?.nombre || "—"}</div>
                 )}
@@ -644,6 +678,7 @@ export function ObiraDrawer({ obira, ubicaciones = [], responsables = [], usuari
             etapa={7}
             bloqueada={!aprobada}
             descripcion="Acciones tendientes a eliminar definitivamente las causas raíz del modo de falla"
+            nota="El responsable de cada acción recibe un correo cuando se la asignás o cuando cambia la fecha de implementación."
             addLabel="Agregar"
             columnas={COLS_DEFINITIVA}
             filas={defin}

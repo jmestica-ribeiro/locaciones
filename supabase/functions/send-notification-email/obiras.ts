@@ -1,0 +1,323 @@
+// Correos de Gestión industrial › TPS › Obiras (PO-MS-0XX Carga y gestión de Obiras).
+//
+// La app llama a send-notification-email con action "notificar_obira" después de
+// guardar, aprobar o rechazar una obira. Acá se reclama lo pendiente de avisar de
+// esa obira (función obira_notificaciones_pendientes de la base) y se manda:
+//   · enviada / reenviada → al responsable de aprobación, con copia a quienes estén
+//     en NotificacionesConfig con tipo "obira_aprobacion".
+//   · aprobada / rechazada → al responsable del ítem y a quien la envió.
+//   · acción definitiva asignada o con fecha nueva → a su responsable (un correo por
+//     persona con todas sus novedades). Las ya implementadas no se avisan.
+// Nunca se avisa a quien hizo el cambio. Si a nadie le llega un correo, la marca se
+// libera para que el próximo guardado lo vuelva a intentar. Si quedaron varios
+// eventos sin avisar, solo se avisa el último (los anteriores ya no corren).
+
+import { DARK, esc, formatFecha, num, layout, infoCards, sectionTitle } from "./plantillas.ts";
+
+const TAG = "Obiras · TPS";
+const PAUSA_MS = 600; // Resend acepta pocos envíos por segundo
+
+export const linkObira = (appUrl, id) => `${appUrl}/gestion-industrial/tps/obiras?obira=${encodeURIComponent(id)}`;
+
+const esEnvio = (evento) => evento === "enviada" || evento === "reenviada";
+const implementada = (status) => /implementada/i.test(String(status || ""));
+const unicos = (ids) => [...new Set(ids.filter(Boolean))];
+const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function corto(s, n = 60) {
+  const t = String(s ?? "").replace(/\s+/g, " ").trim();
+  return t.length > n ? t.slice(0, n - 1).trimEnd() + "…" : t;
+}
+
+export function fechaHora(ts) {
+  if (!ts) return "";
+  return new Date(ts).toLocaleString("es-AR", {
+    timeZone: "America/Argentina/Buenos_Aires",
+    day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: false,
+  }).replace(",", "");
+}
+
+// ── Piezas de los correos ───────────────────────────────────────────────────
+
+const parrafo = (html) => `<p style="margin:20px 0 0;font-size:13.5px;line-height:1.55;color:#444;">${html}</p>`;
+
+const meta = (html) => `<p style="margin:-12px 0 18px;font-size:12.5px;color:#8a8a8a;">${html}</p>`;
+
+function cita(texto, rojo = false) {
+  const estilo = rojo
+    ? "background:#fdf1ef;border-left:3px solid #e2493b;color:#5a2a24;"
+    : "background:#faf9f4;border-left:3px solid #d9d6ca;color:#444;";
+  return `<div style="padding:11px 14px;${estilo}border-radius:4px;font-size:13px;line-height:1.5;white-space:pre-wrap;">${esc(texto)}</div>`;
+}
+
+function resumenObira(o) {
+  const unidad = String(o.unidad || "").toLowerCase();
+  return `
+    <div style="padding:14px 16px;margin-bottom:10px;background:#faf9f4;border:1px solid #e8e6de;border-radius:10px;">
+      <div style="font-size:11px;font-weight:700;letter-spacing:.04em;color:#8a8a8a;text-transform:uppercase;">
+        Obira #${esc(o.id)}${o.etapa_constructiva ? ` · ${esc(o.etapa_constructiva)}` : ""}
+      </div>
+      <div style="font-size:15px;font-weight:700;line-height:1.4;color:${DARK};margin-top:4px;white-space:pre-wrap;">${esc(o.titulo)}</div>
+      ${o.detalle ? `<div style="font-size:13px;line-height:1.5;color:#555;margin-top:6px;white-space:pre-wrap;">${esc(o.detalle)}</div>` : ""}
+    </div>` + infoCards([
+    { label: "Sector", value: o.sector || "-" },
+    { label: "Ubicación", value: o.ubicacion || "-" },
+    { label: "Ocurrencia", value: formatFecha(o.fecha_ocurrencia) },
+    { label: "Cantidad", value: `${num(o.cantidad)} ${unidad}`.trim() },
+  ]);
+}
+
+// ── Correos ─────────────────────────────────────────────────────────────────
+
+/** Obira enviada (o reenviada) a aprobación. paraAprobador: false = copia. */
+export function correoParaAprobar({ obira, nombre, paraAprobador, reenviada, autor, cuando, aprobador, motivoRechazo, link }) {
+  const id = obira.id;
+  const heading = !paraAprobador
+    ? `La obira #${id} espera la aprobación de ${aprobador || "su responsable"}`
+    : reenviada ? `Te reenviaron la obira #${id} corregida para que la apruebes` : `Tenés la obira #${id} para aprobar`;
+
+  let body = autor ? meta(`${reenviada ? "Reenviada" : "Enviada"} por <b>${esc(autor)}</b> · ${esc(fechaHora(cuando))}`) : "";
+  body += resumenObira(obira);
+  if (obira.responsable) body += parrafo(`Responsable del ítem: <b>${esc(obira.responsable)}</b>`);
+  if (reenviada && motivoRechazo) body += sectionTitle("Motivo del rechazo anterior") + cita(motivoRechazo, true);
+  if (obira.accion_inmediata) body += sectionTitle("Acción inmediata") + cita(obira.accion_inmediata);
+  body += paraAprobador
+    ? parrafo("Revisá los datos generales, las repeticiones y la acción inmediata (etapas 1 a 3) y aprobala o rechazala desde la app. " +
+      "Cuando la apruebes se habilitan el análisis y las acciones (etapas 4 a 7).")
+    : parrafo(`Te llega como copia: la aprueba o la rechaza <b>${esc(aprobador || "su responsable de aprobación")}</b>.`);
+
+  const subject = paraAprobador
+    ? `Obira #${id} ${reenviada ? "corregida, " : ""}para aprobar — ${corto(obira.titulo)}`
+    : `Obira #${id} en aprobación — ${corto(obira.titulo)}`;
+  return { subject, html: layout({ tag: TAG, nombre, heading, body, link }) };
+}
+
+/** Obira aprobada o rechazada. */
+export function correoResolucion({ obira, nombre, aprobada, quien, cuando, motivo, link }) {
+  const id = obira.id;
+  let body = meta(`${aprobada ? "Aprobada" : "Rechazada"}${quien ? ` por <b>${esc(quien)}</b>` : ""} · ${esc(fechaHora(cuando))}`);
+  body += resumenObira(obira);
+  if (!aprobada && motivo) body += sectionTitle("Motivo del rechazo") + cita(motivo, true);
+  body += aprobada
+    ? parrafo("Ya se pueden completar las etapas 4 a 7: el análisis Ishikawa, la causa raíz y las acciones de respuesta rápida y de solución.")
+    : parrafo("Corregí lo que haga falta y reenviala a aprobación desde la app.");
+  return {
+    subject: `Obira #${id} ${aprobada ? "aprobada" : "rechazada"} — ${corto(obira.titulo)}`,
+    html: layout({ tag: TAG, nombre, heading: `La obira #${id} fue ${aprobada ? "aprobada" : "rechazada"}`, body, link }),
+  };
+}
+
+/**
+ * Acciones definitivas a cargo de una persona.
+ * acciones: [{ descripcion, fecha, status, nueva, prev_fecha }]
+ *   nueva: true si se la asignaron ahora; false si solo cambió la fecha.
+ */
+export function correoAcciones({ obira, nombre, acciones, link }) {
+  const id = obira.id;
+  const n = acciones.length;
+  const nuevas = acciones.filter((a) => a.nueva).length;
+
+  const heading = n === 1
+    ? (nuevas ? `Tenés una acción a cargo en la obira #${id}` : `Cambió la fecha de tu acción en la obira #${id}`)
+    : nuevas === n ? `Tenés ${n} acciones a cargo en la obira #${id}`
+      : nuevas === 0 ? `Cambiaron las fechas de ${n} acciones tuyas en la obira #${id}`
+        : `Hay novedades en ${n} acciones a tu cargo en la obira #${id}`;
+  const subject = n === 1
+    ? (nuevas ? `Obira #${id}: nueva acción a tu cargo` : `Obira #${id}: cambió la fecha de tu acción`)
+    : `Obira #${id}: ${n} acciones a tu cargo`;
+
+  const th = (t, right = false) =>
+    `<th style="padding:9px 12px;text-align:${right ? "right" : "left"};font-size:11px;color:#8a8a8a;text-transform:uppercase;letter-spacing:.04em;">${t}</th>`;
+  const badge = (t, color, fondo) =>
+    `<span style="display:inline-block;margin-top:5px;padding:2px 8px;border-radius:99px;background:${fondo};color:${color};font-size:11px;font-weight:700;">${t}</span>`;
+
+  const filas = acciones.map((a) => {
+    const fecha = a.fecha ? formatFecha(a.fecha) : "Sin fecha";
+    const cambioFecha = !a.nueva
+      ? `<div style="font-size:11.5px;color:#aaa;text-decoration:line-through;">${a.prev_fecha ? formatFecha(a.prev_fecha) : "Sin fecha"}</div>`
+      : "";
+    return `
+      <tr>
+        <td style="padding:10px 12px;border-top:1px solid #eeece4;vertical-align:top;">
+          <div style="font-size:13.5px;line-height:1.45;color:${DARK};white-space:pre-wrap;">${esc(a.descripcion)}</div>
+          ${a.nueva ? badge("Nueva", "#2f6b2f", "#e6f2e1") : badge("Nueva fecha", "#7a5a10", "#fbf1d6")}
+        </td>
+        <td style="padding:10px 12px;border-top:1px solid #eeece4;vertical-align:top;text-align:right;white-space:nowrap;">
+          ${cambioFecha}
+          <div style="font-size:13.5px;font-weight:700;color:${DARK};">${esc(fecha)}</div>
+        </td>
+        <td style="padding:10px 12px;border-top:1px solid #eeece4;vertical-align:top;font-size:12.5px;color:#555;white-space:nowrap;">${esc(a.status || "Pendiente")}</td>
+      </tr>`;
+  }).join("");
+
+  let body = resumenObira(obira);
+  body += sectionTitle(n === 1 ? "Acción definitiva a tu cargo" : "Acciones definitivas a tu cargo");
+  body += `
+    <table style="width:100%;border-collapse:collapse;border:1px solid #e8e6de;border-radius:10px;overflow:hidden;">
+      <tr style="background:#faf9f4;">${th("Contramedida")}${th("Implementación", true)}${th("Status")}</tr>
+      ${filas}
+    </table>`;
+  if (obira.causa_raiz) body += sectionTitle("Causa raíz") + cita(obira.causa_raiz);
+  body += parrafo(obira.responsable
+    ? `Si no podés cumplir la fecha, avisale a <b>${esc(obira.responsable)}</b>, responsable del ítem.`
+    : "Si no podés cumplir la fecha, avisale al responsable del ítem.");
+
+  return { subject, html: layout({ tag: TAG, nombre, heading, body, link }) };
+}
+
+// ── Envío ───────────────────────────────────────────────────────────────────
+
+/** Nombre y correo de cada usuario: Map id → { id, nombre, email }. */
+async function usuarios(db, ids) {
+  const lista = unicos(ids);
+  if (!lista.length) return new Map();
+  const [{ data: perfiles, error }, emails] = await Promise.all([
+    db.from("profiles").select("id, nombre").in("id", lista),
+    Promise.all(lista.map((id) => db.auth.admin.getUserById(id).then((r) => r.data?.user?.email || null).catch(() => null))),
+  ]);
+  if (error) throw error;
+  return new Map(lista.map((id, i) => [id, {
+    id,
+    nombre: (perfiles || []).find((p) => p.id === id)?.nombre?.trim() || "",
+    email: emails[i],
+  }]));
+}
+
+/**
+ * Manda los avisos pendientes de una obira.
+ * enviar(destinatarios, subject, htmlFor) es el de index.ts (Resend).
+ * Devuelve { ok, enviados, fallidos, sinCorreo }.
+ */
+export async function notificarObira({ db, obiraId, callerId, enviar, appUrl, pausa = PAUSA_MS }) {
+  const { data: pend, error } = await db.rpc("obira_notificaciones_pendientes", { p_obira_id: obiraId });
+  if (error) throw error;
+  const eventos = pend?.eventos || [];
+  const acciones = pend?.acciones || [];
+  const vacio = { ok: true, enviados: 0, fallidos: [], sinCorreo: [] };
+  if (!eventos.length && !acciones.length) return vacio;
+
+  const liberarEventos = async (ids) => {
+    if (!ids.length) return;
+    const { error: e } = await db.from("ObirasAprobaciones").update({ notificado_at: null }).in("id", ids);
+    if (e) console.error("notificar_obira: no se pudo liberar el aviso", e.message);
+  };
+  const liberarAcciones = async (lista) => {
+    for (const a of lista) {
+      const { error: e } = await db.from("ObirasAcciones")
+        .update({ notificado_responsable_id: a.prev_responsable_id, notificado_fecha: a.prev_fecha, notificado_at: a.prev_at })
+        .eq("id", a.id);
+      if (e) console.error("notificar_obira: no se pudo liberar el aviso de la acción", a.id, e.message);
+    }
+  };
+
+  // ── Qué hay que mandar ──
+  let trabajos, gente;
+  try {
+    const [{ data: obira, error: e1 }, { data: historial, error: e2 }] = await Promise.all([
+      db.from("Obiras")
+        .select("id, titulo, detalle, sector, ubicacion, fecha_ocurrencia, etapa_constructiva, cantidad, unidad, estado, " +
+          "accion_inmediata, causa_raiz, responsable, responsable_id, aprobador_id")
+        .eq("id", obiraId).maybeSingle(),
+      db.from("ObirasAprobaciones").select("id, evento, motivo, usuario_id, created_at")
+        .eq("obira_id", obiraId).order("created_at", { ascending: false }),
+    ]);
+    if (e1) throw e1;
+    if (e2) throw e2;
+    if (!obira) return vacio; // se borró: no hay nada que avisar
+
+    const link = linkObira(appUrl, obira.id);
+    const ultimo = (historial || [])[0];
+    const ev = ultimo ? eventos.find((e) => e.id === ultimo.id) : null;
+    const pideAprobacion = !!ev && esEnvio(ev.evento) && obira.estado === "En aprobación";
+    const resuelta = !!ev && (ev.evento === "aprobada" || ev.evento === "rechazada");
+
+    let copias = [];
+    if (pideAprobacion) {
+      const { data: cfg, error: e3 } = await db.from("NotificacionesConfig").select("destinatario_id").eq("tipo", "obira_aprobacion");
+      if (e3) throw e3;
+      copias = (cfg || []).map((c) => c.destinatario_id);
+    }
+    const anteriores = ev ? historial.slice(1) : []; // ev es el último del historial (orden descendente)
+    const envio = resuelta ? anteriores.find((h) => esEnvio(h.evento)) : null;
+    const rechazo = ev?.evento === "reenviada" ? anteriores.find((h) => h.evento === "rechazada") : null;
+
+    const accionesAvisar = acciones.filter((a) => a.responsable_id && a.responsable_id !== callerId && !implementada(a.status));
+
+    gente = await usuarios(db, [
+      obira.aprobador_id, obira.responsable_id, ev?.usuario_id, envio?.usuario_id, ...copias,
+      ...accionesAvisar.map((a) => a.responsable_id),
+    ]);
+    const nombre = (id) => gente.get(id)?.nombre || "";
+
+    trabajos = [];
+    if (pideAprobacion) {
+      trabajos.push({
+        tipo: ev.evento,
+        destinatarios: unicos([obira.aprobador_id, ...copias]).filter((id) => id !== ev.usuario_id),
+        correo: (u) => correoParaAprobar({
+          obira, nombre: u.nombre || "equipo", paraAprobador: u.id === obira.aprobador_id, reenviada: ev.evento === "reenviada",
+          autor: nombre(ev.usuario_id), cuando: ev.created_at, aprobador: nombre(obira.aprobador_id),
+          motivoRechazo: rechazo?.motivo, link,
+        }),
+        liberar: () => liberarEventos([ev.id]),
+      });
+    } else if (resuelta) {
+      trabajos.push({
+        tipo: ev.evento,
+        destinatarios: unicos([obira.responsable_id, envio?.usuario_id]).filter((id) => id !== ev.usuario_id),
+        correo: (u) => correoResolucion({
+          obira, nombre: u.nombre || "equipo", aprobada: ev.evento === "aprobada",
+          quien: nombre(ev.usuario_id), cuando: ev.created_at, motivo: ev.motivo, link,
+        }),
+        liberar: () => liberarEventos([ev.id]),
+      });
+    }
+
+    const porResponsable = new Map();
+    for (const a of accionesAvisar) {
+      if (!porResponsable.has(a.responsable_id)) porResponsable.set(a.responsable_id, []);
+      porResponsable.get(a.responsable_id).push(a);
+    }
+    for (const [rid, lista] of porResponsable) {
+      trabajos.push({
+        tipo: "accion",
+        destinatarios: [rid],
+        correo: (u) => correoAcciones({
+          obira, nombre: u.nombre || "equipo", link,
+          acciones: lista.map((a) => ({ ...a, nueva: a.prev_responsable_id !== a.responsable_id })),
+        }),
+        liberar: () => liberarAcciones(lista),
+      });
+    }
+  } catch (e) {
+    await liberarEventos(eventos.map((x) => x.id));
+    await liberarAcciones(acciones);
+    throw e;
+  }
+
+  // ── Envío: uno por vez, para no pasar el límite de Resend ──
+  let enviados = 0, primero = true;
+  const fallidos = [], sinCorreo = [];
+  for (const t of trabajos) {
+    const dest = t.destinatarios.map((id) => gente.get(id)).filter(Boolean);
+    sinCorreo.push(...dest.filter((u) => !u.email).map((u) => u.nombre || u.id));
+    let ok = 0;
+    for (const u of dest.filter((x) => x.email)) {
+      if (!primero) await esperar(pausa);
+      primero = false;
+      const c = t.correo(u);
+      let r;
+      try {
+        [r] = await enviar([u], c.subject, () => c.html);
+        if (r.status === 429) { await esperar(pausa * 2); [r] = await enviar([u], c.subject, () => c.html); }
+      } catch (e) {
+        r = { email: u.email, ok: false, error: String(e?.message || e) };
+      }
+      if (r.ok) ok++;
+      else fallidos.push({ ...r, aviso: t.tipo });
+    }
+    enviados += ok;
+    if (!ok && dest.some((u) => u.email)) await t.liberar();
+  }
+  return { ok: fallidos.length === 0, enviados, fallidos, sinCorreo };
+}

@@ -57,7 +57,7 @@ export const ETAPAS = [
 ];
 
 // Campos obligatorios de la etapa 1 (datos generales).
-export const OBLIGATORIOS = ["sector", "ubicacion", "fecha_ocurrencia", "titulo", "etapa_constructiva", "cantidad", "unidad", "estado"];
+export const OBLIGATORIOS = ["sector", "ubicacion", "fecha_ocurrencia", "responsable_id", "titulo", "etapa_constructiva", "cantidad", "unidad", "estado"];
 
 const lleno = (v) => String(v ?? "").trim() !== "";
 const plural = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;

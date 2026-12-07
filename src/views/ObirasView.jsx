@@ -1,9 +1,10 @@
 import React from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Icon, clsx } from '../components.jsx';
 import { Select } from '../ui/Select.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useProjects } from '../context/ProjectsContext.jsx';
-import { getObiras, getUbicacionesObiras, getResponsablesSugeridos, getUsuariosApp } from '../supabase.js';
+import { getObiras, getUbicacionesObiras, getResponsablesSugeridos, getUsuariosApp, notificarObira } from '../supabase.js';
 import { cacheGet, cacheSet } from '../db.js';
 import {
   SECTORES, ESTADOS, ESTADOS_GESTION, ESTADO_PILL,
@@ -91,6 +92,24 @@ export function ObirasView() {
 
   const refrescar = () => { setLoading(true); cargar(); };
 
+  // Link de los correos: /gestion-industrial/tps/obiras?obira=ID abre esa obira cuando terminan de
+  // cargar las obiras; después se saca el parámetro de la dirección.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const obiraLink = searchParams.get("obira");
+  const [linkAbierto, setLinkAbierto] = React.useState(null);
+  if (obiraLink !== linkAbierto && (!obiraLink || !loading)) {
+    setLinkAbierto(obiraLink);
+    const o = obiraLink && obiras.find((x) => String(x.id) === obiraLink);
+    if (o) setAbierta(o);
+  }
+  React.useEffect(() => {
+    if (!obiraLink || obiraLink !== linkAbierto) return;
+    if (!error && !obiras.some((x) => String(x.id) === obiraLink)) {
+      setToast(`No se pudo abrir la obira #${obiraLink}: no existe o fue eliminada`);
+    }
+    setSearchParams((p) => { p.delete("obira"); return p; }, { replace: true });
+  }, [obiraLink, linkAbierto, obiras, error, setToast, setSearchParams]);
+
   // Sugerencias de responsable: usuarios + personal + los ya usados en obiras y acciones.
   const responsables = React.useMemo(() => {
     const s = new Set(responsablesBase);
@@ -160,10 +179,22 @@ export function ObirasView() {
     finally { setExportando(false); }
   };
 
+  // Correos de la obira (pedido de aprobación, resultado y acciones asignadas). No frena el
+  // guardado: si un correo no sale, queda pendiente y se reintenta en el próximo guardado.
+  const avisarPorCorreo = (id) => {
+    notificarObira(id)
+      .then((r) => {
+        const n = r?.fallidos?.length || 0;
+        if (n) setToast(`No se pudo mandar ${n === 1 ? "un correo" : `${n} correos`} de la obira #${id}: se reintenta al volver a guardarla`);
+      })
+      .catch((e) => setToast(`No se pudo mandar el correo de la obira #${id}: ${e.message || e}`));
+  };
+
   const onSaved = (id, { mensaje } = {}) => {
     setAbierta(null);
     cargar();
     setToast(mensaje || `Obira #${id} guardada`);
+    avisarPorCorreo(id);
   };
 
   const onDeleted = (id) => {

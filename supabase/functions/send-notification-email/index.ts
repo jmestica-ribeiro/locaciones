@@ -1,5 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { GOLD, DARK, esc, formatFecha, num, layout, infoCards, sectionTitle } from "./plantillas.ts";
+import { notificarObira } from "./obiras.ts";
 
 // Dos formas de invocar esta función:
 //
@@ -16,6 +18,9 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 //     - action "preview_parte": solo admins. Devuelve el HTML exacto del correo
 //                              para la vista previa (parte real o de ejemplo).
 //     - action "lista_partes":  solo admins. Últimos partes para elegir en la vista previa.
+//     - action "notificar_obira": la app lo llama después de guardar, aprobar o
+//                              rechazar una obira. Manda los avisos pendientes de
+//                              esa obira (ver obiras.ts).
 
 const RESEND_API_KEY = Deno.env.get("RESEND_API_KEY");
 const WEBHOOK_SECRET = Deno.env.get("WEBHOOK_SECRET");
@@ -40,9 +45,6 @@ function estadoEnvio() {
   return { remitente: `${FROM_NAME} <${FROM_EMAIL}>`, listo: avisos.length === 0, avisos };
 }
 
-const GOLD = "#e7b13a";
-const DARK = "#1a1a2e";
-
 const CORS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
@@ -50,62 +52,6 @@ const CORS = {
 };
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...CORS, "Content-Type": "application/json" } });
-
-function esc(v: unknown) {
-  return String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
-}
-
-function formatFecha(fecha) {
-  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(fecha || "");
-  return m ? `${m[3]}/${m[2]}/${m[1]}` : (fecha || "-");
-}
-
-const num = (n) => Number(n || 0).toLocaleString("es-AR", { maximumFractionDigits: 2 });
-
-// ── Estructura común de los correos ─────────────────────────────────────────
-function layout({ tag, nombre, heading, body, link }) {
-  return `
-  <div style="background:#f4f2ea;padding:32px 16px;font-family:Segoe UI, Arial, sans-serif;">
-    <div style="max-width:600px;margin:0 auto;background:#ffffff;border-radius:14px;overflow:hidden;border:1px solid #e8e6de;">
-      <div style="background:${DARK};padding:22px 26px;">
-        <table style="width:100%;border-collapse:collapse;"><tr>
-          <td style="padding:0;"><span style="font-size:17px;font-weight:800;color:${GOLD};letter-spacing:.02em;">RIBEIRO</span>
-            <span style="font-size:13px;font-weight:600;color:#cfcfd8;margin-left:8px;">LOCACIONES</span></td>
-          <td style="padding:0;text-align:right;font-size:11px;color:#8a8a97;">${esc(tag)}</td>
-        </tr></table>
-      </div>
-      <div style="padding:28px 26px 8px;">
-        <p style="margin:0 0 6px;font-size:13px;color:#6b6b6b;">Hola, <b>${esc(nombre)}</b></p>
-        <h1 style="margin:0 0 20px;font-size:19px;line-height:1.35;color:${DARK};">${esc(heading)}</h1>
-        ${body}
-        <div style="margin:26px 0 8px;">
-          <a href="${link}"
-             style="display:inline-block;background:${GOLD};color:${DARK};font-weight:700;font-size:13.5px;text-decoration:none;padding:12px 22px;border-radius:8px;">
-            Ver en Locaciones →
-          </a>
-        </div>
-      </div>
-      <div style="padding:16px 26px 22px;border-top:1px solid #eeece4;">
-        <p style="margin:0;font-size:11.5px;color:#9a9a9a;line-height:1.5;">
-          Este email fue generado automáticamente por RIBEIRO - LOCACIONES.<br/>
-          Si creés que fue un error, contactá al área correspondiente.
-        </p>
-      </div>
-    </div>
-  </div>`;
-}
-
-function infoCards(cols) {
-  const tds = cols.map((c, i) => `
-      <td style="padding:14px 18px;${i > 0 ? "border-left:1px solid #e8e6de;" : ""}">
-        <div style="font-size:11px;font-weight:700;letter-spacing:.04em;color:#8a8a8a;text-transform:uppercase;">${esc(c.label)}</div>
-        <div style="font-size:14px;font-weight:700;color:${DARK};margin-top:3px;">${esc(c.value)}</div>
-      </td>`).join("");
-  return `<table style="width:100%;border-collapse:collapse;background:#faf9f4;border:1px solid #e8e6de;border-radius:10px;overflow:hidden;"><tr>${tds}</tr></table>`;
-}
-
-const sectionTitle = (t) =>
-  `<div style="margin:26px 0 10px;font-size:12px;font-weight:800;letter-spacing:.06em;color:#8a8a8a;text-transform:uppercase;">${esc(t)}</div>`;
 
 // ── Correo NPT (webhook de la base) ─────────────────────────────────────────
 function buildNptHtml({ nombre, proyecto, etapa, npt_horas, npt_motivo }) {
@@ -414,6 +360,16 @@ async function handleApp(req) {
     }
     if (failed.length) console.error("send_parte: envíos rechazados", JSON.stringify(failed));
     return json({ ok: true, enviados: results.length - failed.length, failed });
+  }
+
+  if (action === "notificar_obira") {
+    const obiraId = Number(body?.obira_id);
+    if (!Number.isInteger(obiraId) || obiraId <= 0) return json({ error: "Falta la obira" }, 400);
+    // Sin la clave no se reclama nada: los avisos quedan pendientes para cuando se configure.
+    if (!RESEND_API_KEY) return json({ error: "RESEND_API_KEY no configurada" }, 500);
+    const r = await notificarObira({ db, obiraId, callerId: who.user.id, enviar, appUrl: APP_URL });
+    if (r.fallidos.length) console.error("notificar_obira: envíos rechazados", JSON.stringify(r.fallidos));
+    return json(r);
   }
 
   return json({ error: "Acción desconocida" }, 400);

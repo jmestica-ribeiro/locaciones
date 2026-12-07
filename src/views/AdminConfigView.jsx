@@ -92,6 +92,10 @@ function UbicacionesObirasCard() {
 const TIPOS = [
   { id: 'parte_cargado', label: 'Parte cargado', hint: 'Se avisa cuando se carga un parte diario nuevo' },
   { id: 'npt', label: 'Tiempo no productivo', hint: 'Se avisa cuando un parte registra horas de NPT' },
+  {
+    id: 'obira_aprobacion', label: 'Obira para aprobar (copia)',
+    hint: 'Copia por correo de cada obira enviada a aprobación, además del responsable de aprobación que se elige en la obira',
+  },
 ];
 
 export function AdminConfigView() {
@@ -153,7 +157,7 @@ export function AdminConfigView() {
           <div className="ch-icon"><Icon name="inbox" size={20} /></div>
           <div>
             <h2>Destinatarios</h2>
-            <div className="ch-sub">Los tildes activan la notificación in-app y el correo por Resend para ese usuario</div>
+            <div className="ch-sub">Los tildes activan la notificación in-app y el correo por Resend para ese usuario (la copia de obiras es solo por correo)</div>
           </div>
         </div>
 

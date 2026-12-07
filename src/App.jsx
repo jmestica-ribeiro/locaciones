@@ -35,6 +35,7 @@ const save = (k, v) => { try { localStorage.setItem("rib_" + k, JSON.stringify(v
 /* ── Guard de ruta ────────────────────────────────────────────── */
 function RequireAuth({ children }) {
   const { session, loading } = useAuth();
+  const location = useLocation();
   if (loading) return (
     <div style={{ display: "flex", alignItems: "center", justifyContent: "center", height: "100dvh", background: "var(--bg)" }}>
       <svg className="spin" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="var(--gold)" strokeWidth="2">
@@ -43,7 +44,8 @@ function RequireAuth({ children }) {
       </svg>
     </div>
   );
-  if (!session) return <Navigate to="/login" replace />;
+  // Se recuerda adónde iba (p. ej. el link de un correo) para volver ahí después de iniciar sesión.
+  if (!session) return <Navigate to="/login" replace state={{ desde: location.pathname + location.search }} />;
   return children;
 }
 
@@ -206,7 +208,8 @@ export default function App() {
 
 function PublicRoute() {
   const { session, loading } = useAuth();
+  const location = useLocation();
   if (loading) return null;
-  if (session) return <Navigate to="/proyectos" replace />;
+  if (session) return <Navigate to={location.state?.desde || "/proyectos"} replace />;
   return <LoginView />;
 }

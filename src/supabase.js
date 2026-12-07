@@ -537,7 +537,7 @@ export async function deleteVehiculo(id) {
 
 // ── Obiras (Gestión industrial › TPS) ──────────────────────────────────────
 // Ver supabase/migrations/20261113134146_obiras.sql y las siguientes de obiras
-// (ishikawa, fechas de repetición, aprobación).
+// (ishikawa, fechas de repetición, aprobación, correos).
 
 /** Todas las obiras con sus repeticiones, acciones, aprobador e historial de aprobación. */
 export async function getObiras() {
@@ -573,7 +573,16 @@ export async function resolverAprobacionObira(id, aprobar, motivo = null) {
   return data;
 }
 
-/** Usuarios de la app (para elegir el responsable de aprobación de una obira). */
+/**
+ * Manda por correo lo pendiente de avisar de la obira: pedido de aprobación (al aprobador y a la
+ * lista "obira_aprobacion" de Configuración), aprobación o rechazo (al responsable del ítem) y
+ * acciones definitivas asignadas o con fecha nueva (a su responsable). Lo ya avisado no se repite;
+ * si un correo no sale, queda pendiente para el próximo guardado.
+ * Devuelve { ok, enviados, fallidos: [{ email, error }], sinCorreo }.
+ */
+export const notificarObira = (id) => notifFn({ action: "notificar_obira", obira_id: id });
+
+/** Usuarios de la app (responsables y aprobadores de obiras). */
 export async function getUsuariosApp() {
   const { data, error } = await supabase.from("profiles").select("id, nombre").order("nombre");
   if (error) throw error;
