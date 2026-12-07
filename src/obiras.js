@@ -6,22 +6,26 @@
 export const SECTORES = ["Locaciones", "Obras Públicas"];
 export const UNIDADES = ["Horas", "Días", "Meses"];
 
-// Estados (PO-MS-0XX, 5.9). Los dos primeros son del flujo de aprobación y los
-// maneja la base: una obira nueva queda "En aprobación"; su responsable de
-// aprobación la aprueba (pasa a "Sin iniciar") o la rechaza ("Rechazada", se
-// corrige y se reenvía). Una vez aprobada se elige entre ESTADOS_GESTION.
-export const ESTADOS = ["En aprobación", "Rechazada", "Sin iniciar", "En gestión", "Finalizada"];
-export const ESTADOS_GESTION = ["Sin iniciar", "En gestión", "Finalizada"];
+// Estados (PO-MS-0XX, 5.9 y Figura 7). Los maneja la base (guardar_obira):
+//  · una obira nueva queda "En aprobación"; su responsable de aprobación la aprueba
+//    (pasa a "Sin iniciar") o la rechaza ("Rechazada", se corrige y se reenvía);
+//  · aprobada, pasa sola a "En proceso" cuando se carga análisis o una acción;
+//  · "Finalizada" la decide el usuario, y una repetición nueva la vuelve a "En proceso".
+export const ESTADOS = ["En aprobación", "Rechazada", "Sin iniciar", "En proceso", "Finalizada"];
+export const ESTADOS_GESTION = ["Sin iniciar", "En proceso", "Finalizada"];
 export const estaAprobada = (estado) => ESTADOS_GESTION.includes(estado);
 export const ESTADO_PILL = {
   "En aprobación": "pill-blue",
   "Rechazada": "pill-red",
   "Sin iniciar": "pill-dim2",
-  "En gestión": "pill-cream-gold",
+  "En proceso": "pill-cream-gold",
   "Finalizada": "pill-green",
 };
 
-/** Último evento del historial de aprobación de una obira (enviada, aprobada, rechazada, reenviada). */
+/**
+ * Último evento del historial de una obira (enviada, aprobada, rechazada, reenviada,
+ * finalizada, reabierta).
+ */
 export function ultimoEvento(obira, ...eventos) {
   return (obira?.aprobaciones || [])
     .filter((a) => eventos.includes(a.evento))
@@ -53,7 +57,7 @@ export const ETAPAS = [
   { n: 4, etapa: "Análisis", seccion: "Análisis de causa raíz · Diagrama Ishikawa" },
   { n: 5, etapa: "Causa raíz", seccion: "Causa raíz preliminar" },
   { n: 6, etapa: "Respuesta rápida", seccion: "Gestión de anormalidades" },
-  { n: 7, etapa: "Solución", seccion: "Acciones definitivas" },
+  { n: 7, etapa: "Solución", seccion: "Contramedidas definitivas" },
 ];
 
 // Campos obligatorios de la etapa 1 (datos generales).
@@ -73,7 +77,7 @@ export const ETAPAS_INICIALES = 3;
 export function progresoEtapas(o, { repeticiones = [], anormalidades = [], definitivas = [], aprobada = true } = {}) {
   const faltan = OBLIGATORIOS.filter((k) => !lleno(o[k])).length;
   const ishikawa = ISHIKAWA.filter((c) => lleno(o[c.key])).length;
-  const porLista = (lista) => (lista.length ? ["completa", plural(lista.length, "acción", "acciones")] : ["pendiente", "Pendiente"]);
+  const porLista = (lista, uno, varios) => (lista.length ? ["completa", plural(lista.length, uno, varios)] : ["pendiente", "Pendiente"]);
   const porCampo = (v) => (lleno(v) ? ["completa", "Completa"] : ["pendiente", "Pendiente"]);
   const estados = {
     1: faltan === 0 ? ["completa", "Completa"] : [faltan < OBLIGATORIOS.length ? "parcial" : "pendiente", `Faltan ${plural(faltan, "dato", "datos")}`],
@@ -81,8 +85,8 @@ export function progresoEtapas(o, { repeticiones = [], anormalidades = [], defin
     3: porCampo(o.accion_inmediata),
     4: ishikawa === ISHIKAWA.length ? ["completa", "Completa"] : [ishikawa ? "parcial" : "pendiente", `${ishikawa} de ${ISHIKAWA.length}`],
     5: porCampo(o.causa_raiz),
-    6: porLista(anormalidades),
-    7: porLista(definitivas),
+    6: porLista(anormalidades, "acción", "acciones"),
+    7: porLista(definitivas, "contramedida", "contramedidas"),
   };
   return ETAPAS.map((e) => (!aprobada && e.n > ETAPAS_INICIALES
     ? { ...e, estado: "bloqueada", detalle: "Al aprobarse" }
@@ -108,17 +112,54 @@ export function errorFechaRepeticion(fecha, ocurrencia, hoy = hoyISO()) {
   return null;
 }
 
-/** Cantidad original + la de cada repetición, en la unidad de la obira. */
-export const tiempoTotal = (cantidad, repeticiones = []) =>
-  Number(cantidad || 0) + repeticiones.reduce((s, r) => s + (Number(r.cantidad) || 0), 0);
+/* ── Tiempos ───────────────────────────────────────────────────────────── */
 
-// Solo para ordenar las columnas Cantidad / Tiempo total entre unidades distintas.
+// Para sumar tiempos cargados en unidades distintas (días y meses corridos).
 const HORAS_POR_UNIDAD = { Horas: 1, Días: 24, Meses: 720 };
-export const cantidadEnHoras = (o) => Number(o.cantidad || 0) * (HORAS_POR_UNIDAD[o.unidad] || 1);
-export const tiempoTotalEnHoras = (o) => tiempoTotal(o.cantidad, o.repeticiones) * (HORAS_POR_UNIDAD[o.unidad] || 1);
+const enHoras = (cantidad, unidad) => (Number(cantidad) || 0) * (HORAS_POR_UNIDAD[unidad] || 1);
+const sinValor = (v) => v === "" || v === null || v === undefined;
+
+/**
+ * Tiempo del problema más el de cada repetición (PO-MS-0XX, 5.3). Cada repetición tiene su
+ * unidad; las que no tienen usan la de la obira. Devuelve { horas, cantidad, unidad }: si todo
+ * está en la misma unidad, cantidad es la suma en esa unidad; si se mezclan, unidad es null.
+ */
+export function tiempoTotal(o, repeticiones = o.repeticiones || []) {
+  const partes = [{ cantidad: o.cantidad, unidad: o.unidad }, ...repeticiones.map((r) => ({ cantidad: r.cantidad, unidad: r.unidad || o.unidad }))]
+    .filter((p) => !sinValor(p.cantidad));
+  const horas = partes.reduce((s, p) => s + enHoras(p.cantidad, p.unidad), 0);
+  const unidades = [...new Set(partes.map((p) => p.unidad).filter(Boolean))];
+  if (unidades.length > 1) return { horas, cantidad: null, unidad: null };
+  return { horas, cantidad: partes.reduce((s, p) => s + (Number(p.cantidad) || 0), 0), unidad: unidades[0] || o.unidad || "" };
+}
+
+// Para ordenar las columnas Tiempo / Tiempo total entre unidades distintas.
+export const cantidadEnHoras = (o) => enHoras(o.cantidad, o.unidad);
+export const tiempoTotalEnHoras = (o) => tiempoTotal(o).horas;
 
 const SINGULAR = { Horas: "hora", Días: "día", Meses: "mes" };
 const nf = new Intl.NumberFormat("es-AR", { maximumFractionDigits: 2 });
+
+/** Tiempo total para mostrar: "8 horas" si está en una sola unidad; si no, "1 día 2 horas". */
+export const fmtTiempoTotal = (t) => (t.unidad !== null ? fmtCantidad(t.cantidad, t.unidad) : fmtHoras(t.horas));
+
+/** Equivalencia en horas, para el título: "26 horas". */
+export const fmtEnHoras = (horas) => fmtCantidad(Math.round(horas * 100) / 100, "Horas");
+
+/** 26 → "1 día 2 horas" · 750 → "1 mes 1 día 6 horas" (días y meses corridos). */
+export function fmtHoras(horas) {
+  const r2 = (n) => Math.round(n * 100) / 100;
+  let resto = r2(Number(horas) || 0);
+  const meses = Math.floor(resto / 720);
+  resto = r2(resto - meses * 720);
+  const dias = Math.floor(resto / 24);
+  resto = r2(resto - dias * 24);
+  const partes = [];
+  if (meses) partes.push(fmtCantidad(meses, "Meses"));
+  if (dias) partes.push(fmtCantidad(dias, "Días"));
+  if (resto || !partes.length) partes.push(fmtCantidad(resto, "Horas"));
+  return partes.join(" ");
+}
 
 /** 4 + "Días" → "4 días" · 1 + "Meses" → "1 mes" */
 export function fmtCantidad(cantidad, unidad) {
@@ -174,34 +215,39 @@ export async function exportarObirasXlsx(obiras) {
   const XLSX = await import("xlsx");
   const wb = XLSX.utils.book_new();
 
-  XLSX.utils.book_append_sheet(wb, hoja(XLSX, obiras.map((o) => ({
-    "ID": o.id,
-    "Fecha de ocurrencia": xlDate(o.fecha_ocurrencia),
-    "Sector": o.sector,
-    "Ubicación": o.ubicacion,
-    "Etapa constructiva": o.etapa_constructiva,
-    "Título del problema": o.titulo,
-    "Detalle": o.detalle || "",
-    "Cantidad": Number(o.cantidad),
-    "Unidad": o.unidad,
-    "Repeticiones": o.repeticiones?.length || 0,
-    "Tiempo total": tiempoTotal(o.cantidad, o.repeticiones),
-    "Estado general": o.estado,
-    "Responsable": o.responsable || "",
-    "Responsable aprobación": o.aprobador?.nombre || "",
-    "Acción inmediata": o.accion_inmediata || "",
-    ...Object.fromEntries(ISHIKAWA.map((c) => [`Ishikawa · ${c.label}`, o[c.key] || ""])),
-    "Causa raíz preliminar": o.causa_raiz || "",
-  })), [6, 12, 15, 14, 20, 45, 45, 10, 9, 12, 12, 14, 22, 22, 40, ...ISHIKAWA.map(() => 35), 40]), "Obiras");
+  XLSX.utils.book_append_sheet(wb, hoja(XLSX, obiras.map((o) => {
+    const total = tiempoTotal(o);
+    return {
+      "ID": o.id,
+      "Fecha de ocurrencia": xlDate(o.fecha_ocurrencia),
+      "Sector": o.sector,
+      "Ubicación": o.ubicacion,
+      "Etapa constructiva": o.etapa_constructiva,
+      "Título del problema": o.titulo,
+      "Detalle": o.detalle || "",
+      "Tiempo": Number(o.cantidad),
+      "Unidad": o.unidad,
+      "Repeticiones": o.repeticiones?.length || 0,
+      "Tiempo total": fmtTiempoTotal(total),
+      "Tiempo total (horas)": Math.round(total.horas * 100) / 100,
+      "Estado general": o.estado,
+      "Responsable": o.responsable || "",
+      "Responsable aprobación": o.aprobador?.nombre || "",
+      "Acción inmediata": o.accion_inmediata || "",
+      ...Object.fromEntries(ISHIKAWA.map((c) => [`Ishikawa · ${c.label}`, o[c.key] || ""])),
+      "Causa raíz preliminar": o.causa_raiz || "",
+    };
+  }), [6, 12, 15, 14, 20, 45, 45, 8, 9, 12, 18, 12, 14, 22, 22, 40, ...ISHIKAWA.map(() => 35), 40]), "Obiras");
 
   const reps = obiras.flatMap((o) => [...(o.repeticiones || [])].sort(porFecha).map((r) => ({
     "ID obira": o.id,
     "Fecha de repetición": xlDate(r.fecha),
-    "Cantidad": r.cantidad === null ? "" : Number(r.cantidad),
+    "Tiempo": r.cantidad === null ? "" : Number(r.cantidad),
+    "Unidad": r.unidad || o.unidad || "",
     "Ubicación": r.ubicacion || "",
     "Comentarios": r.comentarios || "",
   })));
-  XLSX.utils.book_append_sheet(wb, hoja(XLSX, reps, [9, 12, 10, 14, 60]), "Repeticiones");
+  XLSX.utils.book_append_sheet(wb, hoja(XLSX, reps, [9, 12, 8, 9, 14, 60]), "Repeticiones");
 
   const acciones = (tipo) => obiras.flatMap((o) =>
     (o.acciones || []).filter((a) => a.tipo === tipo).sort(porOrden).map((a) => ({ o, a })));
@@ -214,11 +260,12 @@ export async function exportarObirasXlsx(obiras) {
     "Status": a.status || "",
   })), [9, 60, 12, 22, 22]), "Gestión de anormalidades");
 
-  XLSX.utils.book_append_sheet(wb, hoja(XLSX, accionesDefinitivasRows(acciones("definitiva")), [9, 40, 60, 14, 22, 30]), "Acciones definitivas");
+  XLSX.utils.book_append_sheet(wb, hoja(XLSX, accionesDefinitivasRows(acciones("definitiva")), [9, 40, 60, 14, 22, 30]), "Contramedidas definitivas");
 
   XLSX.writeFile(wb, `obiras_${hoyISO()}.xlsx`);
 }
 
+// Las contramedidas definitivas son las ObirasAcciones de tipo "definitiva".
 function accionesDefinitivasRows(items) {
   return items.map(({ o, a }) => ({
     "ID obira": o.id,
@@ -226,14 +273,14 @@ function accionesDefinitivasRows(items) {
     "Contramedida": a.descripcion,
     "Fecha de implementación": xlDate(a.fecha),
     "Responsable": a.responsable || "",
-    "Status acción definitiva": a.status || "",
+    "Status contramedida": a.status || "",
   }));
 }
 
-/** Exporta el listado de acciones definitivas ([{ o: obira, a: accion }]). */
+/** Exporta el listado de contramedidas definitivas ([{ o: obira, a: accion }]). */
 export async function exportarAccionesDefinitivasXlsx(items) {
   const XLSX = await import("xlsx");
   const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, hoja(XLSX, accionesDefinitivasRows(items), [9, 40, 60, 14, 22, 30]), "Acciones definitivas");
-  XLSX.writeFile(wb, `acciones_definitivas_${hoyISO()}.xlsx`);
+  XLSX.utils.book_append_sheet(wb, hoja(XLSX, accionesDefinitivasRows(items), [9, 40, 60, 14, 22, 30]), "Contramedidas definitivas");
+  XLSX.writeFile(wb, `contramedidas_definitivas_${hoyISO()}.xlsx`);
 }

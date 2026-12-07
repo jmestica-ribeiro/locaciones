@@ -2473,6 +2473,9 @@ body {
 .obi-banner.is-aprobada > svg { color: var(--green-deep); }
 .obi-rechazo { margin: -8px 0 18px; padding: 14px 16px; background: #fff; border: 1.5px solid rgba(226,73,59,0.45); }
 .obi-input-ro { display: flex; align-items: center; gap: 8px; background: rgba(255,255,255,0.45); color: var(--on-cream-2); cursor: default; }
+.obi-input-ro > svg { flex: none; color: var(--on-cream-2); }
+.rec-confirm .obi-confirm-aviso { margin-top: 10px; font-size: 13px; color: var(--on-cream-2); display: flex; align-items: center; gap: 6px; }
+.rec-confirm .obi-confirm-aviso > svg { flex: none; color: #c98a1b; }
 .obi-sec-band.is-bloqueada { background: rgba(42,38,32,0.035); border-left-color: rgba(42,38,32,0.2); }
 .obi-sec-band.is-bloqueada .obi-sec-num { color: var(--on-cream-2); background: rgba(42,38,32,0.07); }
 .obi-sec-band.is-bloqueada .obi-sec-eyebrow,

@@ -576,7 +576,7 @@ export async function resolverAprobacionObira(id, aprobar, motivo = null) {
 /**
  * Manda por correo lo pendiente de avisar de la obira: pedido de aprobación (al aprobador y a la
  * lista "obira_aprobacion" de Configuración), aprobación o rechazo (al responsable del ítem) y
- * acciones definitivas asignadas o con fecha nueva (a su responsable). Lo ya avisado no se repite;
+ * contramedidas definitivas asignadas o con fecha nueva (a su responsable). Lo ya avisado no se repite;
  * si un correo no sale, queda pendiente para el próximo guardado.
  * Devuelve { ok, enviados, fallidos: [{ email, error }], sinCorreo }.
  */

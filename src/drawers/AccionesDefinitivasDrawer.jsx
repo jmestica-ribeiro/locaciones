@@ -3,7 +3,7 @@ import { Icon, clsx } from '../components.jsx';
 import { Select } from '../ui/Select.jsx';
 import { SECTORES, STATUS_DEFINITIVA, fmtFecha, porOrden, norm, statusPill, exportarAccionesDefinitivasXlsx } from '../obiras.js';
 
-/** Listado de todas las acciones definitivas cargadas en las obiras. */
+/** Listado de todas las contramedidas definitivas cargadas en las obiras. */
 export function AccionesDefinitivasDrawer({ obiras, onClose, onAbrirObira }) {
   const [query, setQuery] = React.useState("");
   const [status, setStatus] = React.useState("");
@@ -37,11 +37,11 @@ export function AccionesDefinitivasDrawer({ obiras, onClose, onAbrirObira }) {
 
   return (
     <div className="scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="drawer obi-drawer" role="dialog" aria-modal="true" aria-label="Listado de acciones definitivas">
+      <div className="drawer obi-drawer" role="dialog" aria-modal="true" aria-label="Listado de contramedidas definitivas">
         <div className="drawer-head">
           <div className="ch-icon"><Icon name="checkCircle" size={20} /></div>
           <div>
-            <h2>Listado de acciones definitivas</h2>
+            <h2>Listado de contramedidas definitivas</h2>
             <p>Contramedidas cargadas en cada obira · {items.length} en total</p>
           </div>
           <button className="btn btn-cream btn-sm ml-auto" onClick={onClose} title="Cerrar">
@@ -68,7 +68,7 @@ export function AccionesDefinitivasDrawer({ obiras, onClose, onAbrirObira }) {
 
           {filtrados.length === 0 ? (
             <div className="rec-empty">
-              {items.length === 0 ? "Todavía no hay acciones definitivas cargadas en ninguna obira." : "Ninguna acción coincide con los filtros."}
+              {items.length === 0 ? "Todavía no hay contramedidas definitivas cargadas en ninguna obira." : "Ninguna contramedida coincide con los filtros."}
             </div>
           ) : (
             <div className="rec-table-wrap">
@@ -80,7 +80,7 @@ export function AccionesDefinitivasDrawer({ obiras, onClose, onAbrirObira }) {
                     <th>Contramedida</th>
                     <th>Fecha de implementación</th>
                     <th>Responsable</th>
-                    <th>Status acción definitiva</th>
+                    <th>Status contramedida</th>
                   </tr>
                 </thead>
                 <tbody>

@@ -8,7 +8,7 @@ import { getObiras, getUbicacionesObiras, getResponsablesSugeridos, getUsuariosA
 import { cacheGet, cacheSet } from '../db.js';
 import {
   SECTORES, ESTADOS, ESTADOS_GESTION, ESTADO_PILL,
-  cantidadEnHoras, tiempoTotal, tiempoTotalEnHoras, fmtCantidad, fmtFecha, norm, exportarObirasXlsx,
+  cantidadEnHoras, tiempoTotal, tiempoTotalEnHoras, fmtCantidad, fmtTiempoTotal, fmtEnHoras, fmtFecha, norm, exportarObirasXlsx,
 } from '../obiras.js';
 import { ObiraDrawer } from '../drawers/ObiraDrawer.jsx';
 import { AccionesDefinitivasDrawer } from '../drawers/AccionesDefinitivasDrawer.jsx';
@@ -18,8 +18,8 @@ const FILTROS_VACIOS = { sector: "", estado: "", ubicacion: "", responsable: "",
 
 const COLUMNAS = [
   { key: "id", label: "ID" },
-  { key: "cantidad", label: "Cantidad" },
-  { key: "tiempo_total", label: "Tiempo total", title: "Cantidad del problema más la de cada repetición" },
+  { key: "cantidad", label: "Tiempo" },
+  { key: "tiempo_total", label: "Tiempo total", title: "Tiempo del problema más el de cada repetición" },
   { key: "sector", label: "Sector" },
   { key: "ubicacion", label: "Ubicación" },
   { key: "titulo", label: "Título del problema" },
@@ -36,6 +36,12 @@ const comparar = {
   fecha_ocurrencia: (a, b) => String(a.fecha_ocurrencia).localeCompare(String(b.fecha_ocurrencia)),
 };
 const compararTexto = (k) => (a, b) => String(a[k] ?? "").localeCompare(String(b[k] ?? ""), "es", { sensitivity: "base" });
+
+/** Tiempo total: si las repeticiones están en unidades distintas, se ve combinado y el total en horas al pasar el mouse. */
+function CeldaTiempoTotal({ o }) {
+  const t = tiempoTotal(o);
+  return <td className="obi-nowrap" title={t.unidad === null ? fmtEnHoras(t.horas) : undefined}>{fmtTiempoTotal(t)}</td>;
+}
 
 /** Lee las obiras de la base; si no hay conexión, usa la última copia guardada. */
 async function leerObiras() {
@@ -253,7 +259,7 @@ export function ObirasView() {
               {exportando ? "Exportando…" : seleccion.size ? `Exportar ${seleccion.size} a Excel` : "Exportar a Excel"}
             </button>
             <button className="btn btn-dark btn-sm" onClick={() => setListadoOpen(true)}>
-              <Icon name="checkCircle" size={14} /> Listado de acciones definitivas
+              <Icon name="checkCircle" size={14} /> Listado de contramedidas definitivas
             </button>
             <button className="btn btn-gold btn-sm" onClick={() => setAbierta({ nueva: true })}>
               <Icon name="plus" size={14} /> Cargar ítem
@@ -355,7 +361,7 @@ export function ObirasView() {
                     </td>
                     <td className="mono">{o.id}</td>
                     <td className="obi-nowrap">{fmtCantidad(o.cantidad, o.unidad)}</td>
-                    <td className="obi-nowrap">{fmtCantidad(tiempoTotal(o.cantidad, o.repeticiones), o.unidad)}</td>
+                    <CeldaTiempoTotal o={o} />
                     <td className="obi-nowrap">{o.sector}</td>
                     <td className="mono obi-nowrap">{o.ubicacion}</td>
                     <td className="obi-cell-clip" title={o.titulo}>{o.titulo}</td>

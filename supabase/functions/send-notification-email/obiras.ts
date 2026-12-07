@@ -6,8 +6,8 @@
 //   · enviada / reenviada → al responsable de aprobación, con copia a quienes estén
 //     en NotificacionesConfig con tipo "obira_aprobacion".
 //   · aprobada / rechazada → al responsable del ítem y a quien la envió.
-//   · acción definitiva asignada o con fecha nueva → a su responsable (un correo por
-//     persona con todas sus novedades). Las ya implementadas no se avisan.
+//   · contramedida definitiva asignada o con fecha nueva → a su responsable (un correo
+//     por persona con todas sus novedades). Las ya implementadas no se avisan.
 // Nunca se avisa a quien hizo el cambio. Si a nadie le llega un correo, la marca se
 // libera para que el próximo guardado lo vuelva a intentar. Si quedaron varios
 // eventos sin avisar, solo se avisa el último (los anteriores ya no corren).
@@ -19,6 +19,7 @@ const PAUSA_MS = 600; // Resend acepta pocos envíos por segundo
 
 export const linkObira = (appUrl, id) => `${appUrl}/gestion-industrial/tps/obiras?obira=${encodeURIComponent(id)}`;
 
+const FLUJO = ["enviada", "reenviada", "aprobada", "rechazada"];
 const esEnvio = (evento) => evento === "enviada" || evento === "reenviada";
 const implementada = (status) => /implementada/i.test(String(status || ""));
 const unicos = (ids) => [...new Set(ids.filter(Boolean))];
@@ -63,7 +64,7 @@ function resumenObira(o) {
     { label: "Sector", value: o.sector || "-" },
     { label: "Ubicación", value: o.ubicacion || "-" },
     { label: "Ocurrencia", value: formatFecha(o.fecha_ocurrencia) },
-    { label: "Cantidad", value: `${num(o.cantidad)} ${unidad}`.trim() },
+    { label: "Tiempo", value: `${num(o.cantidad)} ${unidad}`.trim() },
   ]);
 }
 
@@ -83,7 +84,7 @@ export function correoParaAprobar({ obira, nombre, paraAprobador, reenviada, aut
   if (obira.accion_inmediata) body += sectionTitle("Acción inmediata") + cita(obira.accion_inmediata);
   body += paraAprobador
     ? parrafo("Revisá los datos generales, las repeticiones y la acción inmediata (etapas 1 a 3) y aprobala o rechazala desde la app. " +
-      "Cuando la apruebes se habilitan el análisis y las acciones (etapas 4 a 7).")
+      "Cuando la apruebes se habilitan el análisis, las acciones y las contramedidas (etapas 4 a 7).")
     : parrafo(`Te llega como copia: la aprueba o la rechaza <b>${esc(aprobador || "su responsable de aprobación")}</b>.`);
 
   const subject = paraAprobador
@@ -99,7 +100,7 @@ export function correoResolucion({ obira, nombre, aprobada, quien, cuando, motiv
   body += resumenObira(obira);
   if (!aprobada && motivo) body += sectionTitle("Motivo del rechazo") + cita(motivo, true);
   body += aprobada
-    ? parrafo("Ya se pueden completar las etapas 4 a 7: el análisis Ishikawa, la causa raíz y las acciones de respuesta rápida y de solución.")
+    ? parrafo("Ya se pueden completar las etapas 4 a 7: el análisis Ishikawa, la causa raíz, la gestión de anormalidades y las contramedidas definitivas.")
     : parrafo("Corregí lo que haga falta y reenviala a aprobación desde la app.");
   return {
     subject: `Obira #${id} ${aprobada ? "aprobada" : "rechazada"} — ${corto(obira.titulo)}`,
@@ -108,7 +109,7 @@ export function correoResolucion({ obira, nombre, aprobada, quien, cuando, motiv
 }
 
 /**
- * Acciones definitivas a cargo de una persona.
+ * Contramedidas definitivas a cargo de una persona.
  * acciones: [{ descripcion, fecha, status, nueva, prev_fecha }]
  *   nueva: true si se la asignaron ahora; false si solo cambió la fecha.
  */
@@ -118,13 +119,13 @@ export function correoAcciones({ obira, nombre, acciones, link }) {
   const nuevas = acciones.filter((a) => a.nueva).length;
 
   const heading = n === 1
-    ? (nuevas ? `Tenés una acción a cargo en la obira #${id}` : `Cambió la fecha de tu acción en la obira #${id}`)
-    : nuevas === n ? `Tenés ${n} acciones a cargo en la obira #${id}`
-      : nuevas === 0 ? `Cambiaron las fechas de ${n} acciones tuyas en la obira #${id}`
-        : `Hay novedades en ${n} acciones a tu cargo en la obira #${id}`;
+    ? (nuevas ? `Tenés una contramedida a cargo en la obira #${id}` : `Cambió la fecha de tu contramedida en la obira #${id}`)
+    : nuevas === n ? `Tenés ${n} contramedidas a cargo en la obira #${id}`
+      : nuevas === 0 ? `Cambiaron las fechas de ${n} contramedidas tuyas en la obira #${id}`
+        : `Hay novedades en ${n} contramedidas a tu cargo en la obira #${id}`;
   const subject = n === 1
-    ? (nuevas ? `Obira #${id}: nueva acción a tu cargo` : `Obira #${id}: cambió la fecha de tu acción`)
-    : `Obira #${id}: ${n} acciones a tu cargo`;
+    ? (nuevas ? `Obira #${id}: nueva contramedida a tu cargo` : `Obira #${id}: cambió la fecha de tu contramedida`)
+    : `Obira #${id}: ${n} contramedidas a tu cargo`;
 
   const th = (t, right = false) =>
     `<th style="padding:9px 12px;text-align:${right ? "right" : "left"};font-size:11px;color:#8a8a8a;text-transform:uppercase;letter-spacing:.04em;">${t}</th>`;
@@ -151,7 +152,7 @@ export function correoAcciones({ obira, nombre, acciones, link }) {
   }).join("");
 
   let body = resumenObira(obira);
-  body += sectionTitle(n === 1 ? "Acción definitiva a tu cargo" : "Acciones definitivas a tu cargo");
+  body += sectionTitle(n === 1 ? "Contramedida definitiva a tu cargo" : "Contramedidas definitivas a tu cargo");
   body += `
     <table style="width:100%;border-collapse:collapse;border:1px solid #e8e6de;border-radius:10px;overflow:hidden;">
       <tr style="background:#faf9f4;">${th("Contramedida")}${th("Implementación", true)}${th("Status")}</tr>
@@ -218,8 +219,9 @@ export async function notificarObira({ db, obiraId, callerId, enviar, appUrl, pa
         .select("id, titulo, detalle, sector, ubicacion, fecha_ocurrencia, etapa_constructiva, cantidad, unidad, estado, " +
           "accion_inmediata, causa_raiz, responsable, responsable_id, aprobador_id")
         .eq("id", obiraId).maybeSingle(),
+      // Solo los eventos del flujo de aprobación: finalizada / reabierta no mandan correo.
       db.from("ObirasAprobaciones").select("id, evento, motivo, usuario_id, created_at")
-        .eq("obira_id", obiraId).order("created_at", { ascending: false }),
+        .eq("obira_id", obiraId).in("evento", FLUJO).order("created_at", { ascending: false }),
     ]);
     if (e1) throw e1;
     if (e2) throw e2;
