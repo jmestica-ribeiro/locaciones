@@ -3,21 +3,22 @@ import { Icon, clsx } from '../components.jsx';
 import { Select } from '../ui/Select.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useProjects } from '../context/ProjectsContext.jsx';
-import { getObiras, getUbicacionesObiras, getResponsablesSugeridos } from '../supabase.js';
+import { getObiras, getUbicacionesObiras, getResponsablesSugeridos, getUsuariosApp } from '../supabase.js';
 import { cacheGet, cacheSet } from '../db.js';
 import {
-  SECTORES, ESTADOS, ESTADO_PILL,
-  cantidadEnHoras, fmtCantidad, fmtFecha, norm, exportarObirasXlsx,
+  SECTORES, ESTADOS, ESTADOS_GESTION, ESTADO_PILL,
+  cantidadEnHoras, tiempoTotal, tiempoTotalEnHoras, fmtCantidad, fmtFecha, norm, exportarObirasXlsx,
 } from '../obiras.js';
 import { ObiraDrawer } from '../drawers/ObiraDrawer.jsx';
 import { AccionesDefinitivasDrawer } from '../drawers/AccionesDefinitivasDrawer.jsx';
 
 const CACHE_KEY = "obiras";
-const FILTROS_VACIOS = { sector: "", estado: "", ubicacion: "", responsable: "", desde: "", hasta: "" };
+const FILTROS_VACIOS = { sector: "", estado: "", ubicacion: "", responsable: "", desde: "", hasta: "", paraAprobar: false };
 
 const COLUMNAS = [
   { key: "id", label: "ID" },
   { key: "cantidad", label: "Cantidad" },
+  { key: "tiempo_total", label: "Tiempo total", title: "Cantidad del problema más la de cada repetición" },
   { key: "sector", label: "Sector" },
   { key: "ubicacion", label: "Ubicación" },
   { key: "titulo", label: "Título del problema" },
@@ -29,6 +30,7 @@ const COLUMNAS = [
 const comparar = {
   id: (a, b) => a.id - b.id,
   cantidad: (a, b) => cantidadEnHoras(a) - cantidadEnHoras(b),
+  tiempo_total: (a, b) => tiempoTotalEnHoras(a) - tiempoTotalEnHoras(b),
   estado: (a, b) => ESTADOS.indexOf(a.estado) - ESTADOS.indexOf(b.estado),
   fecha_ocurrencia: (a, b) => String(a.fecha_ocurrencia).localeCompare(String(b.fecha_ocurrencia)),
 };
@@ -48,7 +50,8 @@ async function leerObiras() {
 }
 
 export function ObirasView() {
-  const { isAdmin } = useAuth();
+  const { isAdmin, session } = useAuth();
+  const miId = session?.user?.id;
   const { setToast } = useProjects();
 
   const [obiras, setObiras] = React.useState([]);
@@ -57,6 +60,7 @@ export function ObirasView() {
   const [offline, setOffline] = React.useState(false);
   const [ubicaciones, setUbicaciones] = React.useState([]);
   const [responsablesBase, setResponsablesBase] = React.useState([]);
+  const [usuarios, setUsuarios] = React.useState([]);
 
   const [query, setQuery] = React.useState("");
   const [filtrosOpen, setFiltrosOpen] = React.useState(false);
@@ -82,6 +86,7 @@ export function ObirasView() {
   React.useEffect(() => {
     getUbicacionesObiras().then((d) => setUbicaciones((d || []).map((u) => u.nombre))).catch(() => {});
     getResponsablesSugeridos().then(setResponsablesBase).catch(() => {});
+    getUsuariosApp().then((d) => setUsuarios(d || [])).catch(() => {});
   }, []);
 
   const refrescar = () => { setLoading(true); cargar(); };
@@ -100,23 +105,28 @@ export function ObirasView() {
     () => [...new Set(obiras.map((o) => o.responsable).filter(Boolean))].sort((a, b) => a.localeCompare(b, "es")),
     [obiras]);
 
+  // Obiras que esperan la aprobación del usuario actual.
+  const esParaAprobar = React.useCallback((o) => o.estado === "En aprobación" && !!miId && o.aprobador_id === miId, [miId]);
+  const nParaAprobar = React.useMemo(() => obiras.filter(esParaAprobar).length, [obiras, esParaAprobar]);
+
   const filtradas = React.useMemo(() => {
     const q = norm(query.trim());
     const f = filtros;
     const lista = obiras.filter((o) => {
+      if (f.paraAprobar && !esParaAprobar(o)) return false;
       if (f.sector && o.sector !== f.sector) return false;
       if (f.estado && o.estado !== f.estado) return false;
       if (f.ubicacion && !norm(o.ubicacion).includes(norm(f.ubicacion))) return false;
       if (f.responsable && o.responsable !== f.responsable) return false;
       if (f.desde && o.fecha_ocurrencia < f.desde) return false;
       if (f.hasta && o.fecha_ocurrencia > f.hasta) return false;
-      if (q && ![o.id, o.titulo, o.detalle, o.ubicacion, o.etapa_constructiva, o.responsable].some((v) => norm(v).includes(q))) return false;
+      if (q && ![o.id, o.titulo, o.detalle, o.ubicacion, o.etapa_constructiva, o.responsable, o.aprobador?.nombre].some((v) => norm(v).includes(q))) return false;
       return true;
     });
     const cmp = comparar[orden.key] || compararTexto(orden.key);
     lista.sort((a, b) => (orden.dir === "asc" ? 1 : -1) * (cmp(a, b) || a.id - b.id));
     return lista;
-  }, [obiras, query, filtros, orden]);
+  }, [obiras, query, filtros, orden, esParaAprobar]);
 
   const nFiltros = Object.values(filtros).filter(Boolean).length;
   const setFiltro = (k, v) => setFiltros((f) => ({ ...f, [k]: v }));
@@ -150,10 +160,10 @@ export function ObirasView() {
     finally { setExportando(false); }
   };
 
-  const onSaved = (id, { nueva }) => {
+  const onSaved = (id, { mensaje } = {}) => {
     setAbierta(null);
     cargar();
-    setToast(nueva ? `Obira #${id} creada` : `Obira #${id} guardada`);
+    setToast(mensaje || `Obira #${id} guardada`);
   };
 
   const onDeleted = (id) => {
@@ -171,7 +181,8 @@ export function ObirasView() {
           <h2 className="home-h2">Tablero de obiras</h2>
           <p className="home-sub">
             {obiras.length} obira{obiras.length !== 1 ? "s" : ""}
-            {ESTADOS.map((e) => <React.Fragment key={e}> · {porEstado[e]} {e.toLowerCase()}</React.Fragment>)}
+            {ESTADOS.filter((e) => porEstado[e] > 0 || ESTADOS_GESTION.includes(e))
+              .map((e) => <React.Fragment key={e}> · {porEstado[e]} {e.toLowerCase()}</React.Fragment>)}
           </p>
         </div>
         {offline && (
@@ -191,6 +202,14 @@ export function ObirasView() {
             )}
           </div>
           <div className="obi-tools">
+            {(nParaAprobar > 0 || filtros.paraAprobar) && (
+              <button className={clsx("btn btn-cream btn-sm", filtros.paraAprobar && "obi-btn-on")}
+                onClick={() => setFiltro("paraAprobar", !filtros.paraAprobar)}
+                title="Obiras que esperan tu aprobación">
+                <Icon name="clock" size={14} /> Para aprobar
+                <span className="obi-badge">{nParaAprobar}</span>
+              </button>
+            )}
             <button className="btn btn-cream btn-sm" onClick={refrescar} disabled={loading} title="Actualizar" aria-label="Actualizar">
               <Icon name="refresh" size={15} style={{ animation: loading ? "spin 0.7s linear infinite" : "none" }} />
             </button>
@@ -283,7 +302,7 @@ export function ObirasView() {
                   <th className="obi-check" />
                   {COLUMNAS.map((c) => (
                     <th key={c.key} aria-sort={orden.key === c.key ? (orden.dir === "asc" ? "ascending" : "descending") : undefined}>
-                      <button className={clsx("obi-th-sort", orden.key === c.key && "on")} onClick={() => ordenarPor(c.key)}>
+                      <button className={clsx("obi-th-sort", orden.key === c.key && "on")} onClick={() => ordenarPor(c.key)} title={c.title}>
                         {c.label}
                         {orden.key === c.key && <Icon name={orden.dir === "asc" ? "chevUp" : "chevDown"} size={12} />}
                       </button>
@@ -305,10 +324,16 @@ export function ObirasView() {
                     </td>
                     <td className="mono">{o.id}</td>
                     <td className="obi-nowrap">{fmtCantidad(o.cantidad, o.unidad)}</td>
+                    <td className="obi-nowrap">{fmtCantidad(tiempoTotal(o.cantidad, o.repeticiones), o.unidad)}</td>
                     <td className="obi-nowrap">{o.sector}</td>
                     <td className="mono obi-nowrap">{o.ubicacion}</td>
                     <td className="obi-cell-clip" title={o.titulo}>{o.titulo}</td>
-                    <td><span className={clsx("pill", ESTADO_PILL[o.estado] || "pill-dim2")}>{o.estado}</span></td>
+                    <td>
+                      <span className={clsx("pill", ESTADO_PILL[o.estado] || "pill-dim2")}
+                        title={o.estado === "En aprobación" && o.aprobador?.nombre ? `Aprueba: ${o.aprobador.nombre}` : undefined}>
+                        {o.estado}
+                      </span>
+                    </td>
                     <td className="obi-nowrap">{fmtFecha(o.fecha_ocurrencia)}</td>
                     <td className="obi-nowrap">{o.responsable || "—"}</td>
                   </tr>
@@ -325,6 +350,8 @@ export function ObirasView() {
           obira={abierta.nueva ? null : abierta}
           ubicaciones={ubicaciones}
           responsables={responsables}
+          usuarios={usuarios}
+          miId={miId}
           isAdmin={isAdmin}
           onClose={() => setAbierta(null)}
           onSaved={onSaved}

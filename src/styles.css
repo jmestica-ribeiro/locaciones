@@ -2429,7 +2429,65 @@ body {
   background: rgba(226,73,59,0.1); border: 1px solid rgba(226,73,59,0.3);
 }
 
+/* Etapas del flujo (PO-MS-0XX): barra fija entre el encabezado y el cuerpo del drawer */
+.obi-etapas { flex: none; padding: 10px 26px; border-bottom: 1px solid var(--line-cream); background: rgba(255,255,255,0.35); overflow-x: auto; }
+.obi-etapas ol { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(7, minmax(96px, 1fr)); gap: 4px; }
+.obi-etapa {
+  width: 100%; display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 6px 4px;
+  font: inherit; text-align: center; color: var(--on-cream);
+  background: transparent; border: 1px solid transparent; cursor: pointer;
+}
+.obi-etapa:hover { background: rgba(42,38,32,0.05); border-color: var(--line-cream); }
+.obi-etapa:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
+.obi-etapa-num {
+  width: 24px; height: 24px; flex: none; display: grid; place-items: center;
+  font-family: var(--font-display); font-size: 12.5px; font-weight: 700;
+  color: var(--on-cream-2); background: #fff; border: 1.5px solid rgba(42,38,32,0.22);
+}
+.obi-etapa-txt { max-width: 100%; display: flex; flex-direction: column; align-items: center; line-height: 1.25; }
+.obi-etapa-nombre { max-width: 100%; font-size: 11.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.obi-etapa-det { display: inline-flex; align-items: center; gap: 3px; font-size: 11px; color: var(--on-cream-2); white-space: nowrap; }
+.obi-etapa.is-completa .obi-etapa-num { color: #fff; background: var(--green-deep); border-color: var(--green-deep); }
+.obi-etapa.is-completa .obi-etapa-det { color: var(--green-deep); }
+.obi-etapa.is-parcial .obi-etapa-num { color: var(--gold-deep); background: rgba(231,177,58,0.18); border-color: var(--gold); }
+.obi-etapa.is-parcial .obi-etapa-det { color: var(--gold-deep); }
+.obi-etapa.is-info .obi-etapa-num { background: rgba(42,38,32,0.07); border-color: transparent; }
+.obi-etapa.is-bloqueada { opacity: 0.55; }
+.obi-etapa.is-bloqueada .obi-etapa-num { background: transparent; border-style: dashed; }
+
+/* Flujo de aprobación */
+.pill-blue { background: rgba(91,159,212,0.14); color: #3d7fb3; }
+.obi-banner {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 18px; padding: 11px 14px;
+  font-size: 13px; line-height: 1.45; color: var(--on-cream);
+  background: rgba(255,255,255,0.55); border: 1px solid var(--line-cream); border-left: 3px solid var(--on-cream-2);
+}
+.obi-banner > svg { flex: none; color: var(--on-cream-2); }
+.obi-banner-txt { flex: 1 1 320px; min-width: 0; }
+.obi-banner-actions { display: flex; gap: 8px; margin-left: auto; }
+.obi-banner.is-pendiente { background: rgba(91,159,212,0.09); border-color: rgba(91,159,212,0.35); border-left-color: var(--blue); }
+.obi-banner.is-pendiente > svg { color: #3d7fb3; }
+.obi-banner.is-rechazada { background: rgba(226,73,59,0.07); border-color: rgba(226,73,59,0.3); border-left-color: var(--red); }
+.obi-banner.is-rechazada > svg { color: var(--red); }
+.obi-banner.is-aprobada { background: rgba(116,192,116,0.08); border-color: rgba(79,154,85,0.3); border-left-color: var(--green-deep); }
+.obi-banner.is-aprobada > svg { color: var(--green-deep); }
+.obi-rechazo { margin: -8px 0 18px; padding: 14px 16px; background: #fff; border: 1.5px solid rgba(226,73,59,0.45); }
+.obi-input-ro { display: flex; align-items: center; gap: 8px; background: rgba(255,255,255,0.45); color: var(--on-cream-2); cursor: default; }
+.obi-sec-band.is-bloqueada { background: rgba(42,38,32,0.035); border-left-color: rgba(42,38,32,0.2); }
+.obi-sec-band.is-bloqueada .obi-sec-num { color: var(--on-cream-2); background: rgba(42,38,32,0.07); }
+.obi-sec-band.is-bloqueada .obi-sec-eyebrow,
+.obi-sec-band.is-bloqueada h3 { color: var(--on-cream-2); }
+.obi-lock { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--on-cream-2); }
+
 .obi-sec { margin-top: 30px; }
+.obi-sec-first { margin-top: 0; }
+.obi-sec-body { margin-top: 16px; }
+.obi-sec-num {
+  width: 34px; height: 34px; flex: none; display: grid; place-items: center;
+  font-family: var(--font-display); font-size: 17px; font-weight: 700;
+  color: var(--gold-deep); background: rgba(231,177,58,0.18);
+}
+.obi-sec-eyebrow { margin-bottom: 1px; font-size: 10.5px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--gold-deep); }
 .obi-sec-band {
   display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
   padding: 12px 16px; background: rgba(42,38,32,0.06); border-left: 3px solid var(--gold);
@@ -2442,6 +2500,7 @@ body {
 .obi-sec-right { margin-left: auto; display: flex; align-items: center; gap: 14px; font-size: 12.5px; color: var(--on-cream-2); }
 .obi-sec-right b { color: var(--on-cream); font-family: var(--font-display); font-size: 14px; }
 .obi-note { display: flex; align-items: center; gap: 6px; margin: 10px 2px 0; font-size: 11.5px; font-style: italic; color: var(--on-cream-2); }
+.obi-note-err { font-style: normal; font-weight: 600; color: var(--red); }
 
 .obi-subform { margin-top: 12px; padding: 16px; background: #fff; border: 1.5px solid rgba(231,177,58,0.55); }
 .obi-subform .obi-grid { align-items: end; }
@@ -2452,13 +2511,11 @@ body {
 .obi-subtable .rec-actions .icon-btn { display: inline-grid; width: 32px; height: 32px; vertical-align: middle; }
 .obi-subtable .rec-actions { vertical-align: middle; padding-top: 4px !important; padding-bottom: 4px !important; }
 .obi-subtable tr.obi-editing td { background: rgba(231,177,58,0.08); }
+.obi-subtable td.obi-cell-err { font-weight: 600; color: var(--red); }
+.obi-cell-err svg { margin-right: 4px; vertical-align: -2px; }
 .obi-subempty {
   margin-top: 10px; padding: 16px; text-align: center; font-size: 12.5px;
   color: var(--on-cream-2); background: rgba(255,255,255,0.6); border: 1px dashed var(--line-cream);
-}
-.obi-sec-icon {
-  width: 34px; height: 34px; flex: none; display: grid; place-items: center;
-  background: rgba(231,177,58,0.18); color: var(--gold-deep);
 }
 .obi-ishikawa { margin-top: 16px; }
 .obi-ishikawa .textarea { min-height: 76px; }
@@ -2472,6 +2529,7 @@ body {
 .obi-btn-danger:hover { background: rgba(226,73,59,0.08); }
 
 @media (max-width: 900px) {
+  .obi-etapas { padding: 8px 16px; }
   .obi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .obi-span-3 { grid-column: 1 / -1; }
   .obi-tools { margin-left: 0; }

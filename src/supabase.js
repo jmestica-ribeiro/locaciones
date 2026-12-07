@@ -536,25 +536,46 @@ export async function deleteVehiculo(id) {
 }
 
 // ── Obiras (Gestión industrial › TPS) ──────────────────────────────────────
-// Ver supabase/migrations/20261113134146_obiras.sql y 20261119200520_obiras_ishikawa.sql.
+// Ver supabase/migrations/20261113134146_obiras.sql y las siguientes de obiras
+// (ishikawa, fechas de repetición, aprobación).
 
-/** Todas las obiras con sus repeticiones y acciones embebidas. */
+/** Todas las obiras con sus repeticiones, acciones, aprobador e historial de aprobación. */
 export async function getObiras() {
   const { data, error } = await supabase
     .from("Obiras")
-    .select("*, repeticiones:ObirasRepeticiones(*), acciones:ObirasAcciones(*)")
+    .select(`*, repeticiones:ObirasRepeticiones(*), acciones:ObirasAcciones(*),
+      aprobador:profiles!Obiras_aprobador_id_fkey(nombre),
+      aprobaciones:ObirasAprobaciones(id, evento, motivo, created_at, usuario:profiles(nombre))`)
     .order("id", { ascending: true });
   if (error) throw error;
   return data;
 }
 
-/** Crea (obira.id vacío) o actualiza una obira con sus listas, en una sola transacción. Devuelve el id. */
+/**
+ * Crea (obira.id vacío) o actualiza una obira con sus listas, en una sola transacción. Devuelve el id.
+ * La base aplica el flujo de aprobación: una obira nueva queda "En aprobación" y, hasta que se
+ * aprueba, no acepta análisis, causa raíz ni acciones. obira.reenviar = true reenvía una rechazada.
+ */
 export async function guardarObira(obira, repeticiones, acciones) {
   const { data, error } = await supabase.rpc("guardar_obira", {
     p_obira: obira,
     p_repeticiones: repeticiones,
     p_acciones: acciones,
   });
+  if (error) throw error;
+  return data;
+}
+
+/** Solo el responsable de aprobación de la obira (lo exige la base). Rechazar requiere motivo. */
+export async function resolverAprobacionObira(id, aprobar, motivo = null) {
+  const { data, error } = await supabase.rpc("resolver_aprobacion_obira", { p_id: id, p_aprobar: aprobar, p_motivo: motivo });
+  if (error) throw error;
+  return data;
+}
+
+/** Usuarios de la app (para elegir el responsable de aprobación de una obira). */
+export async function getUsuariosApp() {
+  const { data, error } = await supabase.from("profiles").select("id, nombre").order("nombre");
   if (error) throw error;
   return data;
 }

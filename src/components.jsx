@@ -31,6 +31,7 @@ export const Icon = ({ name, size = 22, style, className }) => {
     search: <><circle cx="11" cy="11" r="7" /><path d="m20 20-3.2-3.2" /></>,
     bell: <><path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" /><path d="M13.7 21a2 2 0 0 1-3.4 0" /></>,
     check: <path d="M20 6 9 17l-5-5" />,
+    lock: <><rect x="5" y="11" width="14" height="10" rx="1.5" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></>,
     checkCircle: <><circle cx="12" cy="12" r="9" /><path d="m8.5 12 2.5 2.5 4.5-5" /></>,
     x: <path d="M18 6 6 18M6 6l12 12" />,
     alert: <><path d="M12 9v4M12 17h.01" /><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" /></>,

@@ -5,12 +5,32 @@
 
 export const SECTORES = ["Locaciones", "Obras Públicas"];
 export const UNIDADES = ["Horas", "Días", "Meses"];
-export const ESTADOS = ["Sin iniciar", "En gestión", "Finalizada"];
+
+// Estados (PO-MS-0XX, 5.9). Los dos primeros son del flujo de aprobación y los
+// maneja la base: una obira nueva queda "En aprobación"; su responsable de
+// aprobación la aprueba (pasa a "Sin iniciar") o la rechaza ("Rechazada", se
+// corrige y se reenvía). Una vez aprobada se elige entre ESTADOS_GESTION.
+export const ESTADOS = ["En aprobación", "Rechazada", "Sin iniciar", "En gestión", "Finalizada"];
+export const ESTADOS_GESTION = ["Sin iniciar", "En gestión", "Finalizada"];
+export const estaAprobada = (estado) => ESTADOS_GESTION.includes(estado);
 export const ESTADO_PILL = {
+  "En aprobación": "pill-blue",
+  "Rechazada": "pill-red",
   "Sin iniciar": "pill-dim2",
   "En gestión": "pill-cream-gold",
   "Finalizada": "pill-green",
 };
+
+/** Último evento del historial de aprobación de una obira (enviada, aprobada, rechazada, reenviada). */
+export function ultimoEvento(obira, ...eventos) {
+  return (obira?.aprobaciones || [])
+    .filter((a) => eventos.includes(a.evento))
+    .reduce((ult, a) => (!ult || String(a.created_at) > String(ult.created_at) ? a : ult), null);
+}
+
+/** Fecha de un timestamp en hora local: "07/12/2026". */
+export const fmtFechaHora = (ts) =>
+  ts ? new Date(ts).toLocaleDateString("es-AR", { day: "2-digit", month: "2-digit", year: "numeric" }) : "—";
 
 export const STATUS_ANORMALIDAD = ["Pendiente", "En curso", "Acción implementada"];
 export const STATUS_DEFINITIVA = ["Pendiente", "En curso", "CM implementada", "CM implementada y estandarizada"];
@@ -25,9 +45,77 @@ export const ISHIKAWA = [
   { key: "ishikawa_medicion", label: "Medición" },
 ];
 
-// Solo para ordenar la columna Cantidad entre unidades distintas.
+// Etapas del flujo de una obira (PO-MS-0XX, 5.1): cada una es una sección del formulario.
+export const ETAPAS = [
+  { n: 1, etapa: "Alta del ítem", seccion: "Datos generales" },
+  { n: 2, etapa: "Repeticiones", seccion: "Fechas de repetición del problema" },
+  { n: 3, etapa: "Contención", seccion: "Acción inmediata" },
+  { n: 4, etapa: "Análisis", seccion: "Análisis de causa raíz · Diagrama Ishikawa" },
+  { n: 5, etapa: "Causa raíz", seccion: "Causa raíz preliminar" },
+  { n: 6, etapa: "Respuesta rápida", seccion: "Gestión de anormalidades" },
+  { n: 7, etapa: "Solución", seccion: "Acciones definitivas" },
+];
+
+// Campos obligatorios de la etapa 1 (datos generales).
+export const OBLIGATORIOS = ["sector", "ubicacion", "fecha_ocurrencia", "titulo", "etapa_constructiva", "cantidad", "unidad", "estado"];
+
+const lleno = (v) => String(v ?? "").trim() !== "";
+const plural = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
+
+// Etapas que se completan al detectar el problema; las demás se habilitan al aprobar la obira.
+export const ETAPAS_INICIALES = 3;
+
+/**
+ * Cuánto se cargó de cada etapa. estado: "completa" | "parcial" | "pendiente" | "info" | "bloqueada"
+ * ("info" = etapa 2, que puede quedar vacía si el problema no se repitió; "bloqueada" = etapas 4
+ * a 7 de una obira que todavía no se aprobó).
+ */
+export function progresoEtapas(o, { repeticiones = [], anormalidades = [], definitivas = [], aprobada = true } = {}) {
+  const faltan = OBLIGATORIOS.filter((k) => !lleno(o[k])).length;
+  const ishikawa = ISHIKAWA.filter((c) => lleno(o[c.key])).length;
+  const porLista = (lista) => (lista.length ? ["completa", plural(lista.length, "acción", "acciones")] : ["pendiente", "Pendiente"]);
+  const porCampo = (v) => (lleno(v) ? ["completa", "Completa"] : ["pendiente", "Pendiente"]);
+  const estados = {
+    1: faltan === 0 ? ["completa", "Completa"] : [faltan < OBLIGATORIOS.length ? "parcial" : "pendiente", `Faltan ${plural(faltan, "dato", "datos")}`],
+    2: ["info", repeticiones.length ? plural(repeticiones.length, "repetición", "repeticiones") : "Sin repeticiones"],
+    3: porCampo(o.accion_inmediata),
+    4: ishikawa === ISHIKAWA.length ? ["completa", "Completa"] : [ishikawa ? "parcial" : "pendiente", `${ishikawa} de ${ISHIKAWA.length}`],
+    5: porCampo(o.causa_raiz),
+    6: porLista(anormalidades),
+    7: porLista(definitivas),
+  };
+  return ETAPAS.map((e) => (!aprobada && e.n > ETAPAS_INICIALES
+    ? { ...e, estado: "bloqueada", detalle: "Al aprobarse" }
+    : { ...e, estado: estados[e.n][0], detalle: estados[e.n][1] }));
+}
+
+/* ── Repeticiones ──────────────────────────────────────────────────────── */
+
+/** "2026-12-05" + 1 → "2026-12-06" */
+export function sumarDias(iso, n) {
+  const [y, m, d] = String(iso).slice(0, 10).split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
+}
+
+/**
+ * Una repetición tiene que ser posterior a la fecha de ocurrencia y no puede ser
+ * futura (PO-MS-0XX, 5.3). La base controla lo mismo. Devuelve el error o null.
+ */
+export function errorFechaRepeticion(fecha, ocurrencia, hoy = hoyISO()) {
+  if (!fecha) return null;
+  if (ocurrencia && fecha <= ocurrencia) return `Tiene que ser posterior a la fecha de ocurrencia (${fmtFecha(ocurrencia)})`;
+  if (fecha > hoy) return "No puede ser una fecha futura";
+  return null;
+}
+
+/** Cantidad original + la de cada repetición, en la unidad de la obira. */
+export const tiempoTotal = (cantidad, repeticiones = []) =>
+  Number(cantidad || 0) + repeticiones.reduce((s, r) => s + (Number(r.cantidad) || 0), 0);
+
+// Solo para ordenar las columnas Cantidad / Tiempo total entre unidades distintas.
 const HORAS_POR_UNIDAD = { Horas: 1, Días: 24, Meses: 720 };
 export const cantidadEnHoras = (o) => Number(o.cantidad || 0) * (HORAS_POR_UNIDAD[o.unidad] || 1);
+export const tiempoTotalEnHoras = (o) => tiempoTotal(o.cantidad, o.repeticiones) * (HORAS_POR_UNIDAD[o.unidad] || 1);
 
 const SINGULAR = { Horas: "hora", Días: "día", Meses: "mes" };
 const nf = new Intl.NumberFormat("es-AR", { maximumFractionDigits: 2 });
@@ -96,13 +184,15 @@ export async function exportarObirasXlsx(obiras) {
     "Detalle": o.detalle || "",
     "Cantidad": Number(o.cantidad),
     "Unidad": o.unidad,
+    "Repeticiones": o.repeticiones?.length || 0,
+    "Tiempo total": tiempoTotal(o.cantidad, o.repeticiones),
     "Estado general": o.estado,
     "Responsable": o.responsable || "",
-    "Repeticiones": o.repeticiones?.length || 0,
+    "Responsable aprobación": o.aprobador?.nombre || "",
     "Acción inmediata": o.accion_inmediata || "",
     ...Object.fromEntries(ISHIKAWA.map((c) => [`Ishikawa · ${c.label}`, o[c.key] || ""])),
     "Causa raíz preliminar": o.causa_raiz || "",
-  })), [6, 12, 15, 14, 20, 45, 45, 10, 9, 14, 22, 12, 40, ...ISHIKAWA.map(() => 35), 40]), "Obiras");
+  })), [6, 12, 15, 14, 20, 45, 45, 10, 9, 12, 12, 14, 22, 22, 40, ...ISHIKAWA.map(() => 35), 40]), "Obiras");
 
   const reps = obiras.flatMap((o) => [...(o.repeticiones || [])].sort(porFecha).map((r) => ({
     "ID obira": o.id,

@@ -1,10 +1,11 @@
 import React from 'react';
 import { Icon, clsx } from '../components.jsx';
 import { Select } from '../ui/Select.jsx';
-import { guardarObira, deleteObira } from '../supabase.js';
+import { guardarObira, deleteObira, resolverAprobacionObira } from '../supabase.js';
 import {
-  SECTORES, UNIDADES, ESTADOS, STATUS_ANORMALIDAD, STATUS_DEFINITIVA, ISHIKAWA,
-  fmtFecha, hoyISO, porOrden, porFecha,
+  SECTORES, UNIDADES, ESTADOS_GESTION, ESTADO_PILL, STATUS_ANORMALIDAD, STATUS_DEFINITIVA, ISHIKAWA, ETAPAS,
+  estaAprobada, ultimoEvento, progresoEtapas, errorFechaRepeticion, sumarDias, tiempoTotal,
+  fmtCantidad, fmtFecha, fmtFechaHora, hoyISO, porOrden, porFecha,
 } from '../obiras.js';
 
 // Íconos de cada categoría del Ishikawa (las categorías viven en obiras.js).
@@ -18,7 +19,7 @@ const ISHIKAWA_ICON = {
 };
 
 const CAMPOS = [
-  "sector", "ubicacion", "fecha_ocurrencia", "responsable", "titulo", "detalle",
+  "sector", "ubicacion", "fecha_ocurrencia", "responsable", "aprobador_id", "titulo", "detalle",
   "etapa_constructiva", "cantidad", "unidad", "estado", "accion_inmediata", "causa_raiz",
   ...ISHIKAWA.map((c) => c.key),
 ];
@@ -35,8 +36,8 @@ const REQUERIDOS = {
 };
 
 const vacia = () => ({
-  sector: "", ubicacion: "", fecha_ocurrencia: hoyISO(), responsable: "", titulo: "", detalle: "",
-  etapa_constructiva: "", cantidad: "", unidad: "", estado: "Sin iniciar", accion_inmediata: "", causa_raiz: "",
+  sector: "", ubicacion: "", fecha_ocurrencia: hoyISO(), responsable: "", aprobador_id: "", titulo: "", detalle: "",
+  etapa_constructiva: "", cantidad: "", unidad: "", estado: "En aprobación", accion_inmediata: "", causa_raiz: "",
   ...Object.fromEntries(ISHIKAWA.map((c) => [c.key, ""])),
 });
 
@@ -77,7 +78,8 @@ function Control({ col, value, onChange, bad }) {
     <input
       className={clsx("input", bad && "bad")}
       type={col.type === "number" ? "number" : col.type === "date" ? "date" : "text"}
-      min={col.type === "number" ? 0 : undefined}
+      min={col.type === "number" ? 0 : col.min}
+      max={col.max}
       step={col.type === "number" ? "any" : undefined}
       list={col.list}
       placeholder={col.placeholder}
@@ -86,22 +88,79 @@ function Control({ col, value, onChange, bad }) {
   );
 }
 
+/* ── Etapas del flujo (PO-MS-0XX) ──────────────────────────────────────── */
+
+/** Indicador de avance: una casilla por etapa; al tocarla lleva a su sección. */
+function EtapasNav({ etapas, onIr }) {
+  return (
+    <nav className="obi-etapas" aria-label="Etapas de la obira">
+      <ol>
+        {etapas.map((e) => (
+          <li key={e.n}>
+            <button type="button" className={`obi-etapa is-${e.estado}`} onClick={() => onIr(e.n)}
+              title={`Etapa ${e.n} · ${e.etapa}: ${e.seccion}`}>
+              <span className="obi-etapa-num">{e.n}</span>
+              <span className="obi-etapa-txt">
+                <span className="obi-etapa-nombre">{e.etapa}</span>
+                <span className="obi-etapa-det">
+                  {e.estado === "completa" && <Icon name="check" size={11} />}
+                  {e.estado === "bloqueada" && <Icon name="lock" size={11} />}
+                  {e.detalle}
+                </span>
+              </span>
+            </button>
+          </li>
+        ))}
+      </ol>
+    </nav>
+  );
+}
+
+/**
+ * Encabezado de sección: número y nombre de la etapa, y la sección del formulario.
+ * bloqueada: etapa 4 a 7 de una obira sin aprobar (se muestra solo el encabezado).
+ */
+function EtapaBand({ n, descripcion, bloqueada, children }) {
+  const e = ETAPAS[n - 1];
+  return (
+    <div className={clsx("obi-sec-band", bloqueada && "is-bloqueada")}>
+      <span className="obi-sec-num" aria-hidden="true">{n}</span>
+      <div className="min-w-0">
+        <div className="obi-sec-eyebrow">Etapa {n} · {e.etapa}</div>
+        <h3>{e.seccion}</h3>
+        {bloqueada
+          ? <p>Se habilita cuando la obira esté aprobada.</p>
+          : descripcion && <p>{descripcion}</p>}
+      </div>
+      {bloqueada
+        ? <div className="obi-sec-right"><span className="obi-lock"><Icon name="lock" size={14} /> Bloqueada</span></div>
+        : children && <div className="obi-sec-right">{children}</div>}
+    </div>
+  );
+}
+
 /* ── Lista editable (repeticiones / anormalidades / acciones definitivas) ── */
-function ListaEditable({ titulo, descripcion, extraHead, nota, addLabel, columnas, filas, onChange, vacio }) {
+function ListaEditable({ etapa, bloqueada, descripcion, extraHead, nota, notaError, addLabel, addDisabled, columnas, filas, onChange, errorFila, vacio }) {
   const [edit, setEdit] = React.useState(null); // { key: string|null (null = nueva), draft, errs }
+
+  if (bloqueada) {
+    return <section className="obi-sec" data-etapa={etapa}><EtapaBand n={etapa} bloqueada /></section>;
+  }
 
   const abrirNueva = () => setEdit({ key: null, draft: Object.fromEntries(columnas.map((c) => [c.key, ""])), errs: {} });
   const abrirEdicion = (fila) => setEdit({ key: fila._key, draft: { ...fila }, errs: {} });
   const setDraft = (k, v) => setEdit((e) => ({ ...e, draft: { ...e.draft, [k]: v }, errs: { ...e.errs, [k]: false } }));
 
+  // errs[key]: true (marca el campo) o un texto (además se muestra debajo).
   const confirmar = () => {
     const errs = {};
     columnas.forEach((c) => {
       const v = String(edit.draft[c.key] ?? "").trim();
       if (c.required && !v) errs[c.key] = true;
-      if (c.type === "number" && v && !(Number(v) >= 0)) errs[c.key] = true;
+      else if (c.type === "number" && v && !(Number(v) >= 0)) errs[c.key] = true;
+      else if (v && c.validate) errs[c.key] = c.validate(v) || false;
     });
-    if (Object.keys(errs).length) { setEdit((e) => ({ ...e, errs })); return; }
+    if (Object.values(errs).some(Boolean)) { setEdit((e) => ({ ...e, errs })); return; }
     if (edit.key === null) onChange([...filas, { ...edit.draft, _key: nuevaKey() }]);
     else onChange(filas.map((f) => (f._key === edit.key ? { ...f, ...edit.draft } : f)));
     setEdit(null);
@@ -113,27 +172,24 @@ function ListaEditable({ titulo, descripcion, extraHead, nota, addLabel, columna
   };
 
   return (
-    <section className="obi-sec">
-      <div className="obi-sec-band">
-        <div>
-          <h3>{titulo}</h3>
-          {descripcion && <p>{descripcion}</p>}
-        </div>
-        <div className="obi-sec-right">
-          {extraHead}
-          <button type="button" className="btn btn-cream btn-sm" onClick={abrirNueva} disabled={edit?.key === null}>
-            <Icon name="plus" size={14} /> {addLabel}
-          </button>
-        </div>
-      </div>
-      {nota && <div className="obi-note"><Icon name="alert" size={13} /> {nota}</div>}
+    <section className="obi-sec" data-etapa={etapa}>
+      <EtapaBand n={etapa} descripcion={descripcion}>
+        {extraHead}
+        <button type="button" className="btn btn-cream btn-sm" onClick={abrirNueva} disabled={edit?.key === null || !!addDisabled}>
+          <Icon name="plus" size={14} /> {addLabel}
+        </button>
+      </EtapaBand>
+      {notaError
+        ? <div className="obi-note obi-note-err"><Icon name="alert" size={13} /> {notaError}</div>
+        : (addDisabled || nota) && <div className="obi-note"><Icon name="alert" size={13} /> {addDisabled || nota}</div>}
 
       {edit && (
         <div className="obi-subform">
           <div className="obi-grid">
             {columnas.map((c) => (
-              <Campo key={c.key} label={c.label} req={c.required} span={c.span}>
-                <Control col={c} value={edit.draft[c.key]} onChange={(v) => setDraft(c.key, v)} bad={edit.errs[c.key]} />
+              <Campo key={c.key} label={c.label} req={c.required} span={c.span}
+                error={typeof edit.errs[c.key] === "string" ? edit.errs[c.key] : null}>
+                <Control col={c} value={edit.draft[c.key]} onChange={(v) => setDraft(c.key, v)} bad={!!edit.errs[c.key]} />
               </Campo>
             ))}
           </div>
@@ -158,19 +214,24 @@ function ListaEditable({ titulo, descripcion, extraHead, nota, addLabel, columna
               </tr>
             </thead>
             <tbody>
-              {filas.map((f) => (
-                <tr key={f._key} className={clsx(edit?.key === f._key && "obi-editing")}>
-                  {columnas.map((c) => (
-                    <td key={c.key} className={clsx(c.wrap && "obi-wrap", !c.wrap && "obi-nowrap")}>
-                      {c.type === "date" ? fmtFecha(f[c.key]) : (f[c.key] === "" || f[c.key] == null ? "—" : String(f[c.key]))}
+              {filas.map((f) => {
+                const err = errorFila?.(f);
+                return (
+                  <tr key={f._key} className={clsx(edit?.key === f._key && "obi-editing")}>
+                    {columnas.map((c) => (
+                      <td key={c.key} className={clsx(c.wrap && "obi-wrap", !c.wrap && "obi-nowrap", err && c.type === "date" && "obi-cell-err")}
+                        title={err && c.type === "date" ? err : undefined}>
+                        {err && c.type === "date" && <Icon name="alert" size={13} />}
+                        {c.type === "date" ? fmtFecha(f[c.key]) : (f[c.key] === "" || f[c.key] == null ? "—" : String(f[c.key]))}
+                      </td>
+                    ))}
+                    <td className="rec-actions">
+                      <button type="button" className="icon-btn" title="Editar" onClick={() => abrirEdicion(f)}><Icon name="edit" size={15} /></button>
+                      <button type="button" className="icon-btn icon-btn-red" title="Quitar" onClick={() => borrar(f._key)}><Icon name="trash" size={15} /></button>
                     </td>
-                  ))}
-                  <td className="rec-actions">
-                    <button type="button" className="icon-btn" title="Editar" onClick={() => abrirEdicion(f)}><Icon name="edit" size={15} /></button>
-                    <button type="button" className="icon-btn icon-btn-red" title="Quitar" onClick={() => borrar(f._key)}><Icon name="trash" size={15} /></button>
-                  </td>
-                </tr>
-              ))}
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -178,13 +239,6 @@ function ListaEditable({ titulo, descripcion, extraHead, nota, addLabel, columna
     </section>
   );
 }
-
-const COLS_REPETICION = [
-  { key: "fecha", label: "Fecha de repetición", type: "date", required: true },
-  { key: "cantidad", label: "Cantidad de la repetición", type: "number" },
-  { key: "ubicacion", label: "Ubicación", list: DL_UBICACIONES },
-  { key: "comentarios", label: "Comentarios", type: "textarea", span: 4, wrap: true },
-];
 
 const COLS_ANORMALIDAD = [
   { key: "descripcion", label: "Acciones a tomar para minimizar el impacto", type: "textarea", required: true, span: 4, wrap: true },
@@ -201,8 +255,19 @@ const COLS_DEFINITIVA = [
 ];
 
 /* ── Drawer ─────────────────────────────────────────────────────────────── */
-export function ObiraDrawer({ obira, ubicaciones = [], responsables = [], isAdmin, onClose, onSaved, onDeleted }) {
+export function ObiraDrawer({ obira, ubicaciones = [], responsables = [], usuarios = [], miId, isAdmin, onClose, onSaved, onDeleted }) {
   const esNueva = !obira?.id;
+
+  // Flujo de aprobación: se mira el estado guardado, no el del formulario.
+  const aprobada = !esNueva && estaAprobada(obira.estado);
+  const pendiente = !esNueva && obira.estado === "En aprobación";
+  const rechazada = !esNueva && obira.estado === "Rechazada";
+  const soyAprobador = pendiente && !!miId && obira.aprobador_id === miId;
+  const puedeCambiarAprobador = esNueva || isAdmin;
+  const envio = ultimoEvento(obira, "enviada", "reenviada");
+  const rechazo = ultimoEvento(obira, "rechazada");
+  const aprobacion = ultimoEvento(obira, "aprobada");
+  const opcionesAprobador = usuarios.map((u) => ({ value: u.id, label: u.nombre?.trim() || "(sin nombre)" }));
 
   const [form, setForm] = React.useState(() => (obira ? desdeObira(obira) : vacia()));
   const [reps, setReps] = React.useState(() => conKey([...(obira?.repeticiones || [])].sort(porFecha)));
@@ -215,6 +280,9 @@ export function ObiraDrawer({ obira, ubicaciones = [], responsables = [], isAdmi
   const [errorGuardar, setErrorGuardar] = React.useState(null);
   const [confirm, setConfirm] = React.useState(null); // "cerrar" | "eliminar"
   const [eliminando, setEliminando] = React.useState(false);
+  const [rechazando, setRechazando] = React.useState(false);
+  const [motivo, setMotivo] = React.useState("");
+  const [errMotivo, setErrMotivo] = React.useState(false);
 
   const bodyRef = React.useRef(null);
 
@@ -225,11 +293,55 @@ export function ObiraDrawer({ obira, ubicaciones = [], responsables = [], isAdmi
   };
   const cambiarLista = (setter) => (filas) => { setter(filas); setDirty(true); };
 
+  const irAEtapa = (n) => bodyRef.current?.querySelector(`[data-etapa="${n}"]`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+
+  const progreso = progresoEtapas(form, { repeticiones: reps, anormalidades: anorm, definitivas: defin, aprobada });
+
+  /* ── Repeticiones: fecha posterior a la ocurrencia y no futura ── */
+  const hoy = hoyISO();
+  const ocurrencia = form.fecha_ocurrencia;
+  const primeraFechaRep = ocurrencia ? sumarDias(ocurrencia, 1) : "";
+  const errorRep = (r) => errorFechaRepeticion(r.fecha, ocurrencia, hoy);
+  const repsFueraDeRango = reps.filter(errorRep).length;
+  const sinFechaPosible = !ocurrencia
+    ? "Primero indicá la fecha de ocurrencia del problema."
+    : primeraFechaRep > hoy
+      ? `Las repeticiones se pueden cargar a partir del ${fmtFecha(primeraFechaRep)}, el día siguiente a la ocurrencia.`
+      : null;
+
+  const colsRepeticion = [
+    {
+      key: "fecha", label: "Fecha de repetición", type: "date", required: true,
+      min: primeraFechaRep || undefined, max: hoy,
+      validate: (v) => errorFechaRepeticion(v, ocurrencia, hoy),
+    },
+    { key: "cantidad", label: `Cantidad de la repetición${form.unidad ? ` (${form.unidad.toLowerCase()})` : ""}`, type: "number" },
+    { key: "ubicacion", label: "Ubicación", list: DL_UBICACIONES },
+    { key: "comentarios", label: "Comentarios", type: "textarea", span: 4, wrap: true },
+  ];
+
   const validar = () => {
     const e = {};
     Object.entries(REQUERIDOS).forEach(([k, msg]) => { if (!String(form[k] ?? "").trim()) e[k] = msg; });
     if (!e.cantidad && !(Number(form.cantidad) >= 0)) e.cantidad = "Tiene que ser un número mayor o igual a 0";
+    if (!aprobada && !form.aprobador_id) e.aprobador_id = "Elegí quién aprueba la obira";
     return e;
+  };
+
+  /** Valida el formulario y lleva a donde está el problema. Devuelve true si se puede guardar. */
+  const listoParaGuardar = () => {
+    const e = validar();
+    setErrores(e);
+    if (Object.keys(e).length) {
+      bodyRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+      return false;
+    }
+    if (repsFueraDeRango) {
+      setErrorGuardar("Hay repeticiones con la fecha fuera de rango");
+      irAEtapa(2);
+      return false;
+    }
+    return true;
   };
 
   const accionPayload = (tipo) => (a) => ({
@@ -237,28 +349,46 @@ export function ObiraDrawer({ obira, ubicaciones = [], responsables = [], isAdmi
     responsable: a.responsable, status: a.status,
   });
 
-  const handleGuardar = async () => {
-    const e = validar();
-    setErrores(e);
-    if (Object.keys(e).length) {
-      bodyRef.current?.scrollTo({ top: 0, behavior: "smooth" });
-      return;
-    }
+  const guardar = ({ reenviar = false } = {}) => guardarObira(
+    { ...form, id: obira?.id ?? null, cantidad: Number(form.cantidad), aprobador_id: form.aprobador_id || null, reenviar },
+    reps.map((r) => ({
+      id: r.id || null, fecha: r.fecha,
+      cantidad: r.cantidad === "" || r.cantidad == null ? null : Number(r.cantidad),
+      ubicacion: r.ubicacion, comentarios: r.comentarios,
+    })),
+    // Hasta que se aprueba, las etapas 6 y 7 están bloqueadas (la base tampoco las acepta).
+    aprobada ? [...anorm.map(accionPayload("anormalidad")), ...defin.map(accionPayload("definitiva"))] : [],
+  );
+
+  const handleGuardar = async ({ reenviar = false } = {}) => {
+    if (!listoParaGuardar()) return;
     setSaving(true);
     setErrorGuardar(null);
     try {
-      const id = await guardarObira(
-        { ...form, id: obira?.id ?? null, cantidad: Number(form.cantidad) },
-        reps.map((r) => ({
-          id: r.id || null, fecha: r.fecha,
-          cantidad: r.cantidad === "" || r.cantidad == null ? null : Number(r.cantidad),
-          ubicacion: r.ubicacion, comentarios: r.comentarios,
-        })),
-        [...anorm.map(accionPayload("anormalidad")), ...defin.map(accionPayload("definitiva"))],
-      );
-      onSaved(id, { nueva: esNueva });
+      const id = await guardar({ reenviar });
+      onSaved(id, {
+        mensaje: esNueva ? `Obira #${id} creada y enviada a aprobación`
+          : reenviar ? `Obira #${id} reenviada a aprobación`
+            : `Obira #${id} guardada`,
+      });
     } catch (err) {
       setErrorGuardar(err.message || "No se pudo guardar la obira");
+      setSaving(false);
+    }
+  };
+
+  /** Aprobar o rechazar (solo el responsable de aprobación). Si hay cambios sin guardar, se guardan antes. */
+  const resolver = async (aprobar) => {
+    if (!aprobar && !motivo.trim()) { setErrMotivo(true); return; }
+    if (dirty && !listoParaGuardar()) return;
+    setSaving(true);
+    setErrorGuardar(null);
+    try {
+      if (dirty) await guardar();
+      await resolverAprobacionObira(obira.id, aprobar, aprobar ? null : motivo.trim());
+      onSaved(obira.id, { mensaje: `Obira #${obira.id} ${aprobar ? "aprobada" : "rechazada"}` });
+    } catch (err) {
+      setErrorGuardar(err.message || "No se pudo registrar la aprobación");
       setSaving(false);
     }
   };
@@ -293,6 +423,8 @@ export function ObiraDrawer({ obira, ubicaciones = [], responsables = [], isAdmi
           </button>
         </div>
 
+        <EtapasNav etapas={progreso} onIr={irAEtapa} />
+
         <div className="drawer-body" ref={bodyRef}>
           <datalist id={DL_UBICACIONES}>{ubicaciones.map((u) => <option key={u} value={u} />)}</datalist>
           <datalist id={DL_RESPONSABLES}>{responsables.map((r) => <option key={r} value={r} />)}</datalist>
@@ -303,101 +435,204 @@ export function ObiraDrawer({ obira, ubicaciones = [], responsables = [], isAdmi
             </div>
           )}
 
-          {/* ── Datos del problema ── */}
-          <div className="obi-grid">
-            <Campo label="Sector" req error={errores.sector}>
-              <Select allowEmpty invalid={!!errores.sector} aria-label="Sector" value={form.sector} onChange={(v) => set("sector", v)} options={SECTORES} />
-            </Campo>
-            <Campo label="Ubicación" req error={errores.ubicacion}>
-              <input className={clsx("input", errores.ubicacion && "bad")} list={DL_UBICACIONES} placeholder="Ej: LAJE48"
-                value={form.ubicacion} onChange={(e) => set("ubicacion", e.target.value)} />
-            </Campo>
-            <Campo label="Fecha de ocurrencia del problema" req error={errores.fecha_ocurrencia}>
-              <input type="date" className={clsx("input", errores.fecha_ocurrencia && "bad")}
-                value={form.fecha_ocurrencia} onChange={(e) => set("fecha_ocurrencia", e.target.value)} />
-            </Campo>
-            <Campo label="Responsable ítem">
-              <input className="input" list={DL_RESPONSABLES} placeholder="Seleccionar un responsable"
-                value={form.responsable} onChange={(e) => set("responsable", e.target.value)} />
-            </Campo>
-
-            <Campo label="Título del problema" req error={errores.titulo}>
-              <textarea className={clsx("textarea", errores.titulo && "bad")} rows={3}
-                value={form.titulo} onChange={(e) => set("titulo", e.target.value)} />
-            </Campo>
-            <Campo label="Detalle" span={3}>
-              <textarea className="textarea" rows={3}
-                value={form.detalle} onChange={(e) => set("detalle", e.target.value)} />
-            </Campo>
-
-            <Campo label="Etapa constructiva" req error={errores.etapa_constructiva}>
-              <input className={clsx("input", errores.etapa_constructiva && "bad")} placeholder="Ej: E10_TERRAP_A"
-                value={form.etapa_constructiva} onChange={(e) => set("etapa_constructiva", e.target.value)} />
-            </Campo>
-            <Campo label="Cantidad" req error={errores.cantidad}>
-              <input type="number" min={0} step="any" className={clsx("input", errores.cantidad && "bad")}
-                value={form.cantidad} onChange={(e) => set("cantidad", e.target.value)} />
-            </Campo>
-            <Campo label="Unidad" req error={errores.unidad}>
-              <Select allowEmpty invalid={!!errores.unidad} aria-label="Unidad" value={form.unidad} onChange={(v) => set("unidad", v)} options={UNIDADES} />
-            </Campo>
-            <Campo label="Estado general" req error={errores.estado}>
-              <Select invalid={!!errores.estado} aria-label="Estado" value={form.estado} onChange={(v) => set("estado", v)} options={ESTADOS} />
-            </Campo>
-          </div>
-
-          {/* ── Fechas de repetición ── */}
-          <ListaEditable
-            titulo="Fechas de repetición del problema"
-            extraHead={<span>Cantidad total: <b>{reps.length}</b></span>}
-            nota="Al ingresar una fecha, considerá su correspondencia con la fecha de ocurrencia."
-            addLabel="Agregar repetición"
-            columnas={COLS_REPETICION}
-            filas={reps}
-            onChange={cambiarLista(setReps)}
-            vacio="Sin repeticiones registradas."
-          />
-
-          {/* ── Acción inmediata ── */}
-          <div className="obi-grid mt-7">
-            <Campo label="Acción inmediata" span={4}>
-              <textarea className="textarea" rows={2} placeholder="Describir la acción inmediata tomada"
-                value={form.accion_inmediata} onChange={(e) => set("accion_inmediata", e.target.value)} />
-            </Campo>
-          </div>
-
-          {/* ── Análisis Ishikawa (6M) ── */}
-          <section className="obi-sec">
-            <div className="obi-sec-band">
-              <span className="obi-sec-icon"><Icon name="fishbone" size={18} /></span>
-              <div>
-                <h3>Análisis de causa raíz · Diagrama Ishikawa</h3>
-                <p>Analizá las causas por categoría: Mano de Obra, Máquinas, Materiales, Métodos, Medio Ambiente y Medición.</p>
+          {/* ── Estado de la aprobación ── */}
+          {esNueva && (
+            <div className="obi-banner">
+              <Icon name="lock" size={16} />
+              <div className="obi-banner-txt">
+                Al guardar, la obira queda <b>En aprobación</b>. Las etapas 4 a 7 se habilitan cuando la apruebe el responsable de aprobación.
               </div>
             </div>
-            <div className="obi-grid obi-ishikawa">
-              {ISHIKAWA.map((c) => (
-                <Campo key={c.key} span={2}
-                  label={<span className="obi-ishikawa-label"><Icon name={ISHIKAWA_ICON[c.key]} size={14} /> {c.label}</span>}>
-                  <textarea className="textarea" rows={3} placeholder={`Causas relacionadas con ${c.label.toLowerCase()}…`}
-                    value={form[c.key]} onChange={(e) => set(c.key, e.target.value)} />
-                </Campo>
-              ))}
+          )}
+          {pendiente && (
+            <div className="obi-banner is-pendiente">
+              <Icon name="clock" size={16} />
+              <div className="obi-banner-txt">
+                <b>Pendiente de aprobación</b> de {obira.aprobador?.nombre || "—"}
+                {envio && <> desde el {fmtFechaHora(envio.created_at)}</>}.{" "}
+                {soyAprobador
+                  ? "Revisá las etapas 1 a 3 y aprobala o rechazala."
+                  : "Las etapas 4 a 7 se habilitan cuando la apruebe."}
+              </div>
+              {soyAprobador && !rechazando && (
+                <div className="obi-banner-actions">
+                  <button type="button" className="btn btn-sm obi-btn-danger" onClick={() => setRechazando(true)} disabled={saving}>
+                    <Icon name="x" size={14} /> Rechazar
+                  </button>
+                  <button type="button" className="btn btn-gold btn-sm" onClick={() => resolver(true)} disabled={saving}>
+                    <Icon name="check" size={14} /> Aprobar
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+          {soyAprobador && rechazando && (
+            <div className="obi-rechazo">
+              <Campo label="Motivo del rechazo" req error={errMotivo && "Indicá el motivo del rechazo"}>
+                <textarea className={clsx("textarea", errMotivo && "bad")} rows={2} autoFocus
+                  placeholder="Qué hay que corregir para poder aprobarla"
+                  value={motivo} onChange={(e) => { setMotivo(e.target.value); setErrMotivo(false); }} />
+              </Campo>
+              <div className="obi-subform-actions">
+                <button type="button" className="btn btn-cream btn-sm" disabled={saving}
+                  onClick={() => { setRechazando(false); setMotivo(""); setErrMotivo(false); }}>Cancelar</button>
+                <button type="button" className="btn btn-sm btn-danger" onClick={() => resolver(false)} disabled={saving}>
+                  <Icon name="x" size={14} /> Confirmar rechazo
+                </button>
+              </div>
+            </div>
+          )}
+          {rechazada && (
+            <div className="obi-banner is-rechazada">
+              <Icon name="alert" size={16} />
+              <div className="obi-banner-txt">
+                <b>Rechazada</b>
+                {rechazo && <> por {rechazo.usuario?.nombre || "—"} el {fmtFechaHora(rechazo.created_at)}</>}
+                {rechazo?.motivo && <>: «{rechazo.motivo}»</>}.{" "}
+                Corregí lo que haga falta y reenviala a aprobación.
+              </div>
+            </div>
+          )}
+          {aprobada && aprobacion && (
+            <div className="obi-banner is-aprobada">
+              <Icon name="checkCircle" size={16} />
+              <div className="obi-banner-txt">
+                Aprobada por {aprobacion.usuario?.nombre || "—"} el {fmtFechaHora(aprobacion.created_at)}.
+              </div>
+            </div>
+          )}
+
+          {/* ── Etapa 1 · Datos generales ── */}
+          <section className="obi-sec obi-sec-first" data-etapa={1}>
+            <EtapaBand n={1} />
+            <div className="obi-grid obi-sec-body">
+              <Campo label="Sector" req error={errores.sector}>
+                <Select allowEmpty invalid={!!errores.sector} aria-label="Sector" value={form.sector} onChange={(v) => set("sector", v)} options={SECTORES} />
+              </Campo>
+              <Campo label="Ubicación" req error={errores.ubicacion}>
+                <input className={clsx("input", errores.ubicacion && "bad")} list={DL_UBICACIONES} placeholder="Ej: LAJE48"
+                  value={form.ubicacion} onChange={(e) => set("ubicacion", e.target.value)} />
+              </Campo>
+              <Campo label="Fecha de ocurrencia del problema" req error={errores.fecha_ocurrencia}>
+                <input type="date" className={clsx("input", errores.fecha_ocurrencia && "bad")}
+                  value={form.fecha_ocurrencia} onChange={(e) => set("fecha_ocurrencia", e.target.value)} />
+              </Campo>
+              <Campo label="Responsable ítem">
+                <input className="input" list={DL_RESPONSABLES} placeholder="Seleccionar un responsable"
+                  value={form.responsable} onChange={(e) => set("responsable", e.target.value)} />
+              </Campo>
+
+              <Campo label="Título del problema" req error={errores.titulo}>
+                <textarea className={clsx("textarea", errores.titulo && "bad")} rows={3}
+                  value={form.titulo} onChange={(e) => set("titulo", e.target.value)} />
+              </Campo>
+              <Campo label="Detalle" span={2}>
+                <textarea className="textarea" rows={3}
+                  value={form.detalle} onChange={(e) => set("detalle", e.target.value)} />
+              </Campo>
+              <Campo label="Responsable aprobación" req={!aprobada} error={errores.aprobador_id}
+                hint={!puedeCambiarAprobador ? "Solo un administrador puede cambiarlo" : null}>
+                {puedeCambiarAprobador ? (
+                  <Select allowEmpty searchable invalid={!!errores.aprobador_id} aria-label="Responsable aprobación"
+                    placeholder="Elegir un usuario" value={form.aprobador_id} onChange={(v) => set("aprobador_id", v)}
+                    options={opcionesAprobador} />
+                ) : (
+                  <div className="input obi-input-ro">{obira.aprobador?.nombre || "—"}</div>
+                )}
+              </Campo>
+
+              <Campo label="Etapa constructiva" req error={errores.etapa_constructiva}>
+                <input className={clsx("input", errores.etapa_constructiva && "bad")} placeholder="Ej: E10_TERRAP_A"
+                  value={form.etapa_constructiva} onChange={(e) => set("etapa_constructiva", e.target.value)} />
+              </Campo>
+              <Campo label="Cantidad" req error={errores.cantidad}>
+                <input type="number" min={0} step="any" className={clsx("input", errores.cantidad && "bad")}
+                  value={form.cantidad} onChange={(e) => set("cantidad", e.target.value)} />
+              </Campo>
+              <Campo label="Unidad" req error={errores.unidad}>
+                <Select allowEmpty invalid={!!errores.unidad} aria-label="Unidad" value={form.unidad} onChange={(v) => set("unidad", v)} options={UNIDADES} />
+              </Campo>
+              <Campo label="Estado general" req error={errores.estado}>
+                {aprobada ? (
+                  <Select invalid={!!errores.estado} aria-label="Estado" value={form.estado} onChange={(v) => set("estado", v)} options={ESTADOS_GESTION} />
+                ) : (
+                  <div className="input obi-input-ro" title="Lo cambia la aprobación">
+                    <span className={clsx("pill", ESTADO_PILL[form.estado])}>{form.estado}</span>
+                  </div>
+                )}
+              </Campo>
             </div>
           </section>
 
-          {/* ── Causa raíz ── */}
-          <div className="obi-grid mt-7">
-            <Campo label="Causa raíz preliminar" span={4}
-              hint="Volcá acá la causa raíz que surge del análisis Ishikawa o el resumen de avance de la investigación.">
-              <textarea className="textarea" rows={2} placeholder="Describir la causa raíz preliminar"
-                value={form.causa_raiz} onChange={(e) => set("causa_raiz", e.target.value)} />
-            </Campo>
-          </div>
-
-          {/* ── Acciones ── */}
+          {/* ── Etapa 2 · Fechas de repetición ── */}
           <ListaEditable
-            titulo="Gestión de anormalidades"
+            etapa={2}
+            descripcion="Cada vez que el mismo modo de falla vuelve a ocurrir. Si es otro modo de falla, cargalo como un ítem nuevo."
+            extraHead={<>
+              <span>Cantidad total: <b>{reps.length}</b></span>
+              <span title="Cantidad del problema más la de cada repetición">
+                Tiempo total: <b>{fmtCantidad(tiempoTotal(form.cantidad, reps), form.unidad)}</b>
+              </span>
+            </>}
+            nota={ocurrencia && `La fecha de repetición tiene que ser posterior a la fecha de ocurrencia (${fmtFecha(ocurrencia)}) y no puede ser futura.`}
+            notaError={repsFueraDeRango > 0 && (
+              `${repsFueraDeRango === 1 ? "Hay 1 repetición" : `Hay ${repsFueraDeRango} repeticiones`} con la fecha fuera de rango: ` +
+              `tiene que ser posterior a la fecha de ocurrencia${ocurrencia ? ` (${fmtFecha(ocurrencia)})` : ""} y no futura. Corregila antes de guardar.`
+            )}
+            addLabel="Agregar repetición"
+            addDisabled={sinFechaPosible}
+            columnas={colsRepeticion}
+            filas={reps}
+            onChange={cambiarLista(setReps)}
+            errorFila={errorRep}
+            vacio="Sin repeticiones registradas."
+          />
+
+          {/* ── Etapa 3 · Acción inmediata ── */}
+          <section className="obi-sec" data-etapa={3}>
+            <EtapaBand n={3}
+              descripcion="Qué se hizo en el momento para contener el problema, quién lo hizo y cuándo. Si no hubo, escribí «Sin acción inmediata» y el motivo." />
+            <div className="obi-sec-body">
+              <textarea className="textarea" rows={2} aria-label="Acción inmediata" placeholder="Describir la acción inmediata tomada"
+                value={form.accion_inmediata} onChange={(e) => set("accion_inmediata", e.target.value)} />
+            </div>
+          </section>
+
+          {/* ── Etapas 4 a 7: se habilitan cuando la obira está aprobada ── */}
+
+          {/* ── Etapa 4 · Análisis Ishikawa (6M) ── */}
+          <section className="obi-sec" data-etapa={4}>
+            <EtapaBand n={4} bloqueada={!aprobada}
+              descripcion="Analizá las causas por categoría. Si una categoría no tiene relación con el problema, escribí «No aplica»." />
+            {aprobada && (
+              <div className="obi-grid obi-sec-body obi-ishikawa">
+                {ISHIKAWA.map((c) => (
+                  <Campo key={c.key} span={2}
+                    label={<span className="obi-ishikawa-label"><Icon name={ISHIKAWA_ICON[c.key]} size={14} /> {c.label}</span>}>
+                    <textarea className="textarea" rows={3} placeholder={`Causas relacionadas con ${c.label.toLowerCase()}…`}
+                      value={form[c.key]} onChange={(e) => set(c.key, e.target.value)} />
+                  </Campo>
+                ))}
+              </div>
+            )}
+          </section>
+
+          {/* ── Etapa 5 · Causa raíz ── */}
+          <section className="obi-sec" data-etapa={5}>
+            <EtapaBand n={5} bloqueada={!aprobada}
+              descripcion="Volcá acá la causa raíz que surge del análisis Ishikawa o el resumen de avance de la investigación." />
+            {aprobada && (
+              <div className="obi-sec-body">
+                <textarea className="textarea" rows={2} aria-label="Causa raíz preliminar" placeholder="Describir la causa raíz preliminar"
+                  value={form.causa_raiz} onChange={(e) => set("causa_raiz", e.target.value)} />
+              </div>
+            )}
+          </section>
+
+          {/* ── Etapas 6 y 7 · Acciones ── */}
+          <ListaEditable
+            etapa={6}
+            bloqueada={!aprobada}
             descripcion="Acciones tendientes a mejorar el tiempo de resolución la próxima vez que se presente el mismo modo de falla"
             addLabel="Agregar"
             columnas={COLS_ANORMALIDAD}
@@ -406,7 +641,8 @@ export function ObiraDrawer({ obira, ubicaciones = [], responsables = [], isAdmi
             vacio="Sin acciones de gestión de anormalidades."
           />
           <ListaEditable
-            titulo="Acciones definitivas"
+            etapa={7}
+            bloqueada={!aprobada}
             descripcion="Acciones tendientes a eliminar definitivamente las causas raíz del modo de falla"
             addLabel="Agregar"
             columnas={COLS_DEFINITIVA}
@@ -425,11 +661,16 @@ export function ObiraDrawer({ obira, ubicaciones = [], responsables = [], isAdmi
           {errorGuardar && <span className="obi-foot-err"><Icon name="alert" size={14} /> {errorGuardar}</span>}
           <div className="obi-foot-right">
             <button className="btn btn-cream" onClick={pedirCerrar} disabled={saving}>Cancelar</button>
-            <button className="btn btn-gold" onClick={handleGuardar} disabled={saving}>
+            <button className={rechazada ? "btn btn-cream" : "btn btn-gold"} onClick={() => handleGuardar()} disabled={saving}>
               {saving
                 ? <><Icon className="spin" name="refresh" size={15} /> Guardando…</>
                 : <><Icon name="check" size={15} /> Guardar</>}
             </button>
+            {rechazada && (
+              <button className="btn btn-gold" onClick={() => handleGuardar({ reenviar: true })} disabled={saving}>
+                <Icon name="refresh" size={15} /> Reenviar a aprobación
+              </button>
+            )}
           </div>
         </div>
       </div>
