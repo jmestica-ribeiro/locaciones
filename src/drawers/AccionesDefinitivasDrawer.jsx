@@ -1,7 +1,7 @@
 import React from 'react';
 import { Icon, clsx } from '../components.jsx';
 import { Select } from '../ui/Select.jsx';
-import { SECTORES, STATUS_DEFINITIVA, fmtFecha, porOrden, norm, statusPill, exportarAccionesDefinitivasXlsx } from '../obiras.js';
+import { SECTORES, STATUS_DEFINITIVA, ACEPTACION_PILL, fmtFecha, porOrden, norm, statusPill, exportarAccionesDefinitivasXlsx } from '../obiras.js';
 
 /** Listado de todas las contramedidas definitivas cargadas en las obiras. */
 export function AccionesDefinitivasDrawer({ obiras, onClose, onAbrirObira }) {
@@ -80,7 +80,9 @@ export function AccionesDefinitivasDrawer({ obiras, onClose, onAbrirObira }) {
                     <th>Contramedida</th>
                     <th>Fecha de implementación</th>
                     <th>Responsable</th>
+                    <th>Aceptación</th>
                     <th>Status contramedida</th>
+                    <th title="Archivos de evidencia adjuntos">Evidencia</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -91,7 +93,13 @@ export function AccionesDefinitivasDrawer({ obiras, onClose, onAbrirObira }) {
                       <td className="obi-wrap">{a.descripcion}</td>
                       <td className="obi-nowrap">{fmtFecha(a.fecha)}</td>
                       <td className="obi-nowrap">{a.responsable || "—"}</td>
+                      <td title={a.aceptacion === "Rechazada" && a.aceptacion_motivo ? `Motivo: ${a.aceptacion_motivo}` : undefined}>
+                        <span className={clsx("pill", ACEPTACION_PILL[a.aceptacion || "Pendiente"])}>{a.aceptacion || "Pendiente"}</span>
+                      </td>
                       <td><span className={clsx("pill", statusPill(a.status))}>{a.status || "Sin status"}</span></td>
+                      <td className="obi-nowrap">
+                        {a.evidencias?.length ? <><Icon name="paperclip" size={13} /> {a.evidencias.length}</> : "—"}
+                      </td>
                     </tr>
                   ))}
                 </tbody>

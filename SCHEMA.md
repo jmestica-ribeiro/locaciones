@@ -300,13 +300,16 @@ Para respetar dependencias, cargar en este orden:
 
 ## Gestión industrial › TPS › Obiras
 
-> Migraciones: `supabase/migrations/20261113134146_obiras.sql`, `20261119200520_obiras_ishikawa.sql`. Vista: `src/views/ObirasView.jsx`.
+> Procedimiento: PO-MS-0XX "Carga y gestión de Obiras". Migraciones: `supabase/migrations/20261113134146_obiras.sql`, `20261119200520_obiras_ishikawa.sql`, `20261207120000_obiras_fechas_repeticion.sql`, `20261207150000_obiras_aprobacion.sql`, `20261207180000_obiras_correos.sql`, `20261207200000_obiras_estados_tiempo.sql`, `20261207230000_obiras_contramedidas.sql`. Vista: `src/views/ObirasView.jsx`; formulario: `src/drawers/ObiraDrawer.jsx`; constantes y Excel: `src/obiras.js`; correos: `supabase/functions/send-notification-email/obiras.ts`.
 
 ```
 Obiras (id)
-  ├── ObirasRepeticiones (obira_id → Obiras.id, on delete cascade)
-  ├── ObirasAcciones     (obira_id → Obiras.id, on delete cascade)
-  └── ObirasArchivos     (obira_id → Obiras.id, on delete cascade) — SIN USO desde el análisis Ishikawa (ver abajo)
+  ├── ObirasRepeticiones      (obira_id → Obiras.id, on delete cascade)
+  ├── ObirasAprobaciones      (obira_id → Obiras.id, on delete cascade) — historial de estado
+  └── ObirasAcciones          (obira_id → Obiras.id, on delete cascade)
+        ├── ObirasAccionesHistorial (accion_id → ObirasAcciones.id, on delete cascade)
+        └── ObirasArchivos          (accion_id → ObirasAcciones.id, on delete cascade) — evidencia
+Obiras.aprobador_id / responsable_id, ObirasAcciones.responsable_id → profiles.id (on delete set null)
 
 Maestro independiente:
   └── ObirasUbicaciones
@@ -321,13 +324,15 @@ Registro de un problema (obira). El `id` es el número correlativo que se muestr
 | `sector` | text | NO | `"Locaciones"` u `"Obras Públicas"` (check) |
 | `ubicacion` | text | NO | Texto libre (ej. `"LAJE48"`); se sugieren las de `ObirasUbicaciones` |
 | `fecha_ocurrencia` | date | NO | Fecha de ocurrencia del problema |
-| `responsable` | text | SÍ | Nombre del responsable del ítem (texto; se sugieren usuarios y personal) |
+| `responsable_id` | uuid | SÍ (FK) | Responsable del ítem (`profiles.id`). Recibe los avisos de rechazo de contramedidas y es quien las reprograma |
+| `responsable` | text | SÍ | Nombre visible del responsable del ítem: `guardar_obira` lo completa con el nombre del usuario; en obiras viejas sin usuario queda el texto que se cargó |
+| `aprobador_id` | uuid | SÍ (FK) | Responsable de aprobación (`profiles.id`). Obligatorio al crear; después solo lo cambia un admin |
 | `titulo` | text | NO | Título del problema |
 | `detalle` | text | SÍ | Detalle |
 | `etapa_constructiva` | text | NO | Etapa constructiva (texto libre, ej. `"E10_TERRAP_A"`) |
-| `cantidad` | numeric | NO | Cantidad (≥ 0) |
+| `cantidad` | numeric | NO | Tiempo perdido en la ocurrencia (≥ 0) |
 | `unidad` | text | NO | `"Horas"`, `"Días"` o `"Meses"` (check) |
-| `estado` | text | NO | `"Sin iniciar"` (default), `"En gestión"` o `"Finalizada"` (check) |
+| `estado` | text | NO | `"En aprobación"` (default), `"Rechazada"`, `"Sin iniciar"`, `"En proceso"` o `"Finalizada"` (check). Ver "Flujo de estado" |
 | `accion_inmediata` | text | SÍ | Acción inmediata tomada |
 | `causa_raiz` | text | SÍ | Causa raíz preliminar / resumen de avance de la investigación (conclusión del análisis Ishikawa) |
 | `ishikawa_mano_obra` | text | SÍ | Ishikawa (6M): causas relacionadas con mano de obra |
@@ -339,20 +344,40 @@ Registro de un problema (obira). El `id` es el número correlativo que se muestr
 | `created_at`, `updated_at` | timestamptz | NO | Alta y última modificación |
 | `created_by` | uuid | SÍ (FK) | Usuario que la cargó (`auth.users.id`, default `auth.uid()`) |
 
+#### Flujo de estado
+- Una obira nueva queda **En aprobación**. Solo su aprobador la aprueba (pasa a **Sin iniciar**) o la rechaza con motivo (**Rechazada**); una rechazada se corrige y se reenvía (`p_obira.reenviar`).
+- Hasta que se aprueba solo se completan las etapas 1 a 3: el análisis (Ishikawa), la causa raíz y las acciones (etapas 4 a 7) quedan bloqueados.
+- Una obira aprobada se actualiza sola: **Sin iniciar → En proceso** cuando se carga análisis (Ishikawa o causa raíz) o una acción; **Finalizada → En proceso** cuando se carga una repetición nueva. En proceso no vuelve a Sin iniciar.
+- **Finalizada** la decide el usuario (desde Sin iniciar o En proceso) y la puede reabrir.
+
 ### `ObirasRepeticiones`
-Fechas en las que se repitió el problema.
+Fechas en las que se repitió el problema. La fecha tiene que ser posterior a la de ocurrencia y no futura (hora de Argentina): lo controlan constraint triggers diferidos (`validar_fechas_repeticiones`) en `Obiras` y `ObirasRepeticiones`, que `guardar_obira` fuerza al final.
 
 | Columna | Tipo | Nulo | Descripción |
 |---|---|---|---|
 | `id` | uuid | NO (PK) | |
 | `obira_id` | bigint | NO (FK) | `Obiras.id` |
 | `fecha` | date | NO | Fecha de repetición |
-| `cantidad` | numeric | SÍ | Cantidad de la repetición (≥ 0) |
+| `cantidad` | numeric | SÍ | Tiempo perdido en la repetición (≥ 0) |
+| `unidad` | text | SÍ | `"Horas"`, `"Días"` o `"Meses"` (check). Si no viene, `guardar_obira` usa la de la obira. El tiempo total suma ocurrencia y repeticiones convirtiendo unidades (`src/obiras.js`) |
 | `ubicacion` | text | SÍ | Ubicación de la repetición |
 | `comentarios` | text | SÍ | |
 
+### `ObirasAprobaciones`
+Historial de estado de cada obira y bandeja de salida de sus correos.
+
+| Columna | Tipo | Nulo | Descripción |
+|---|---|---|---|
+| `id` | uuid | NO (PK) | |
+| `obira_id` | bigint | NO (FK) | `Obiras.id` |
+| `evento` | text | NO | `"enviada"`, `"aprobada"`, `"rechazada"`, `"reenviada"`, `"finalizada"` o `"reabierta"` (check) |
+| `motivo` | text | SÍ | Motivo del rechazo |
+| `usuario_id` | uuid | SÍ (FK) | Quién (`profiles.id`, default `auth.uid()`) |
+| `created_at` | timestamptz | NO | Cuándo |
+| `notificado_at` | timestamptz | SÍ | Cuándo se mandó el correo (null = pendiente). `finalizada` y `reabierta` se guardan ya marcadas: no mandan correo |
+
 ### `ObirasAcciones`
-Acciones de cada obira. `tipo = 'anormalidad'`: gestión de anormalidades (minimizar el impacto la próxima vez). `tipo = 'definitiva'`: acciones definitivas / contramedidas (eliminar la causa raíz); alimentan el "Listado de acciones definitivas".
+Acciones de cada obira. `tipo = 'anormalidad'`: gestión de anormalidades (minimizar el impacto la próxima vez). `tipo = 'definitiva'`: contramedidas definitivas (eliminar la causa raíz); alimentan el "Listado de acciones definitivas".
 
 | Columna | Tipo | Nulo | Descripción |
 |---|---|---|---|
@@ -361,30 +386,69 @@ Acciones de cada obira. `tipo = 'anormalidad'`: gestión de anormalidades (minim
 | `tipo` | text | NO | `"anormalidad"` o `"definitiva"` (check) |
 | `descripcion` | text | NO | Acción / contramedida |
 | `fecha` | date | SÍ | Fecha de finalización (anormalidad) o de implementación (definitiva) |
-| `responsable` | text | SÍ | |
-| `status` | text | SÍ | Texto libre; las opciones están en `src/obiras.js` |
+| `responsable_id` | uuid | SÍ (FK) | Persona asignada (`profiles.id`); se usa en las definitivas |
+| `responsable` | text | SÍ | Nombre visible del responsable (lo completa `guardar_obira` si hay `responsable_id`) |
+| `status` | text | SÍ | Opciones en `src/obiras.js`. Una definitiva queda en `"Pendiente"` hasta que la persona asignada la acepta |
 | `orden` | integer | NO | Orden dentro de la obira |
+| `aceptacion` | text | SÍ | Solo definitivas: `"Pendiente"`, `"Aceptada"` o `"Rechazada"` (check). Vuelve a Pendiente al reasignarla o reenviarla |
+| `aceptacion_motivo` | text | SÍ | Motivo del rechazo |
+| `aceptacion_at` | timestamptz | SÍ | Cuándo la aceptó o la rechazó |
+| `notificado_responsable_id`, `notificado_fecha` | uuid, date | SÍ | A quién y con qué fecha se avisó la asignación: si cambia el responsable o la fecha se manda un aviso nuevo |
+| `notificado_at` | timestamptz | SÍ | Cuándo se mandó el último aviso |
+
+### `ObirasAccionesHistorial`
+Historial de cada contramedida definitiva y bandeja de salida de los correos de rechazo.
+
+| Columna | Tipo | Nulo | Descripción |
+|---|---|---|---|
+| `id` | uuid | NO (PK) | |
+| `accion_id` | uuid | NO (FK) | `ObirasAcciones.id` (on delete cascade) |
+| `obira_id` | bigint | NO (FK) | `Obiras.id` (on delete cascade) |
+| `evento` | text | NO | `"aceptada"`, `"rechazada"`, `"reasignada"`, `"reenviada"` o `"reprogramada"` (check) |
+| `motivo` | text | SÍ | Motivo del rechazo o de la reprogramación |
+| `fecha_anterior`, `fecha_nueva` | date | SÍ | Fechas de una reprogramación |
+| `responsable_id` | uuid | SÍ (FK) | Persona asignada en ese momento (`profiles.id`) |
+| `usuario_id` | uuid | SÍ (FK) | Quién (`profiles.id`) |
+| `created_at` | timestamptz | NO | Cuándo |
+| `notificado_at` | timestamptz | SÍ | Solo los rechazos quedan en null hasta que se manda el correo al responsable del ítem; el resto se guarda ya marcado |
 
 ### `ObirasArchivos`
-**Sin uso.** El botón "Adjuntar archivos" del formulario se reemplazó por el análisis Ishikawa (columnas `ishikawa_*` de `Obiras`). La tabla y el bucket privado `obiras-archivos` siguen en la base (vacíos), pero la app ya no los lee ni los escribe.
+Evidencia de cumplimiento de cada contramedida definitiva (PO-MS-0XX 5.8.1). Los archivos van al bucket privado `obiras-archivos` (hasta 10 MB; imágenes, PDF, Word y Excel), con ruta `{obira_id}/{accion_id}/{timestamp}-{nombre}`; la app los muestra con links firmados de 1 hora. La evidencia es opcional para marcar la contramedida como implementada. Una contramedida con evidencia no se puede quitar sin borrar antes la evidencia.
 
 | Columna | Tipo | Nulo | Descripción |
 |---|---|---|---|
 | `id` | uuid | NO (PK) | |
 | `obira_id` | bigint | NO (FK) | `Obiras.id` |
-| `path` | text | NO | Ruta en el bucket privado `obiras-archivos` (`{obira_id}/{timestamp}-{nombre}`) |
+| `accion_id` | uuid | SÍ (FK) | `ObirasAcciones.id` (on delete cascade) |
+| `path` | text | NO (único) | Ruta en el bucket |
 | `nombre` | text | NO | Nombre original del archivo |
 | `tamano` | bigint | SÍ | Bytes |
+| `tipo` | text | SÍ | MIME type |
+| `usuario_id` | uuid | SÍ (FK) | Quién lo subió (`profiles.id`) |
+| `created_at` | timestamptz | NO | |
 
 ### `ObirasUbicaciones`
 Catálogo de ubicaciones que mantiene un admin (Configuración). Nombre único.
 
-### Función `guardar_obira(p_obira jsonb, p_repeticiones jsonb, p_acciones jsonb) → bigint`
-Crea (sin `id`) o actualiza la obira (incluidas las columnas `ishikawa_*`) y reemplaza sus repeticiones y acciones en una sola transacción; conserva los `id` de las filas que los traigan. `security invoker`: aplica RLS del usuario.
+### Funciones
+Las escrituras de obiras, repeticiones, acciones, historial y evidencia pasan solo por estas funciones (`security definer`), que aplican las reglas del procedimiento.
+
+- **`guardar_obira(p_obira jsonb, p_repeticiones jsonb, p_acciones jsonb) → bigint`**: crea (sin `id`) o actualiza la obira y reemplaza sus repeticiones en una sola transacción; sincroniza las acciones con upsert (conserva los `id` y las marcas de aviso). Aplica el flujo de estado y además, en las contramedidas:
+  - una que no fue aceptada no puede tener un status distinto de Pendiente;
+  - cambiar la fecha de una que ya tenía fecha lo hace solo el responsable del ítem o un admin, con `motivo_reprogramacion` (queda en el historial);
+  - cambiar el responsable o mandar `reenviar` en una rechazada la deja otra vez Pendiente y genera un aviso nuevo;
+  - no se puede quitar una con evidencia.
+- **`resolver_aprobacion_obira(p_id bigint, p_aprobar boolean, p_motivo text default null) → text`**: el aprobador aprueba o rechaza (con motivo) una obira En aprobación.
+- **`responder_contramedida(p_accion_id uuid, p_aceptar boolean, p_motivo text default null) → text`**: la persona asignada acepta o rechaza (con motivo) una contramedida Pendiente.
+- **`agregar_evidencia_contramedida(p_accion_id uuid, p_path text, p_nombre text, p_tamano bigint, p_tipo text) → uuid`** y **`eliminar_evidencia_contramedida(p_id uuid) → text`** (devuelve el path para borrar el archivo): registran y borran evidencia. Primero se sube el archivo al bucket y después se registra.
+- **`obira_puede_gestionar_evidencia(uuid)`**, **`obira_evidencia_subida_permitida(text)`**, **`obira_evidencia_sin_registro(text)`**: ayudas de las políticas del bucket.
+- **`obira_notificaciones_pendientes(p_obira_id bigint) → jsonb`** (solo `service_role`): reclama los avisos pendientes de una obira (`eventos` de aprobación, `acciones` asignadas o reprogramadas, `rechazos` de contramedidas). La usa la Edge Function `send-notification-email` (action `notificar_obira`), que libera lo reclamado si el envío falla.
 
 ### Permisos (RLS)
-- Usuarios autenticados: ven, crean y editan obiras, repeticiones y acciones.
-- Solo admins: eliminar obiras y administrar `ObirasUbicaciones` (todos pueden leerlas).
+- Usuarios autenticados: ven obiras, repeticiones, acciones, historiales y evidencia; crean y editan solo con `guardar_obira` y las funciones de arriba.
+- Bucket `obiras-archivos`: suben archivos la persona asignada a la contramedida, el responsable del ítem y los admins (solo en `{obira_id}/{accion_id}/...` de una contramedida definitiva). Se puede borrar un archivo cuando ya no tiene registro en `ObirasArchivos`.
+- Solo admins: eliminar obiras (la app borra después sus archivos del bucket) y administrar `ObirasUbicaciones` (todos pueden leerlas).
+- `NotificacionesConfig` tipo `obira_aprobacion`: quienes reciben copia del aviso de obira para aprobar (además del aprobador).
 
 ## Gestión industrial › Toyota Well › Cronograma (Locaciones / Obras Públicas)
 

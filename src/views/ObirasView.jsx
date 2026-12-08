@@ -14,7 +14,7 @@ import { ObiraDrawer } from '../drawers/ObiraDrawer.jsx';
 import { AccionesDefinitivasDrawer } from '../drawers/AccionesDefinitivasDrawer.jsx';
 
 const CACHE_KEY = "obiras";
-const FILTROS_VACIOS = { sector: "", estado: "", ubicacion: "", responsable: "", desde: "", hasta: "", paraAprobar: false };
+const FILTROS_VACIOS = { sector: "", estado: "", ubicacion: "", responsable: "", desde: "", hasta: "", paraAprobar: false, paraAceptar: false };
 
 const COLUMNAS = [
   { key: "id", label: "ID" },
@@ -134,11 +134,17 @@ export function ObirasView() {
   const esParaAprobar = React.useCallback((o) => o.estado === "En aprobación" && !!miId && o.aprobador_id === miId, [miId]);
   const nParaAprobar = React.useMemo(() => obiras.filter(esParaAprobar).length, [obiras, esParaAprobar]);
 
+  // Obiras con contramedidas que el usuario actual tiene que aceptar o rechazar.
+  const esParaAceptar = React.useCallback((o) => !!miId && (o.acciones || []).some(
+    (a) => a.tipo === "definitiva" && a.responsable_id === miId && (a.aceptacion || "Pendiente") === "Pendiente"), [miId]);
+  const nParaAceptar = React.useMemo(() => obiras.filter(esParaAceptar).length, [obiras, esParaAceptar]);
+
   const filtradas = React.useMemo(() => {
     const q = norm(query.trim());
     const f = filtros;
     const lista = obiras.filter((o) => {
       if (f.paraAprobar && !esParaAprobar(o)) return false;
+      if (f.paraAceptar && !esParaAceptar(o)) return false;
       if (f.sector && o.sector !== f.sector) return false;
       if (f.estado && o.estado !== f.estado) return false;
       if (f.ubicacion && !norm(o.ubicacion).includes(norm(f.ubicacion))) return false;
@@ -151,7 +157,7 @@ export function ObirasView() {
     const cmp = comparar[orden.key] || compararTexto(orden.key);
     lista.sort((a, b) => (orden.dir === "asc" ? 1 : -1) * (cmp(a, b) || a.id - b.id));
     return lista;
-  }, [obiras, query, filtros, orden, esParaAprobar]);
+  }, [obiras, query, filtros, orden, esParaAprobar, esParaAceptar]);
 
   const nFiltros = Object.values(filtros).filter(Boolean).length;
   const setFiltro = (k, v) => setFiltros((f) => ({ ...f, [k]: v }));
@@ -245,6 +251,14 @@ export function ObirasView() {
                 title="Obiras que esperan tu aprobación">
                 <Icon name="clock" size={14} /> Para aprobar
                 <span className="obi-badge">{nParaAprobar}</span>
+              </button>
+            )}
+            {(nParaAceptar > 0 || filtros.paraAceptar) && (
+              <button className={clsx("btn btn-cream btn-sm", filtros.paraAceptar && "obi-btn-on")}
+                onClick={() => setFiltro("paraAceptar", !filtros.paraAceptar)}
+                title="Obiras con contramedidas asignadas a vos que tenés que aceptar o rechazar">
+                <Icon name="checkCircle" size={14} /> Contramedidas para aceptar
+                <span className="obi-badge">{nParaAceptar}</span>
               </button>
             )}
             <button className="btn btn-cream btn-sm" onClick={refrescar} disabled={loading} title="Actualizar" aria-label="Actualizar">
@@ -393,6 +407,7 @@ export function ObirasView() {
           onClose={() => setAbierta(null)}
           onSaved={onSaved}
           onDeleted={onDeleted}
+          onActualizada={cargar}
         />
       )}
 

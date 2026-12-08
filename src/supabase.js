@@ -539,11 +539,19 @@ export async function deleteVehiculo(id) {
 // Ver supabase/migrations/20261113134146_obiras.sql y las siguientes de obiras
 // (ishikawa, fechas de repetición, aprobación, correos).
 
-/** Todas las obiras con sus repeticiones, acciones, aprobador e historial de aprobación. */
+/**
+ * Todas las obiras con sus repeticiones, acciones, aprobador e historial de aprobación.
+ * Cada contramedida trae su evidencia y su historial (aceptación, reasignación, reprogramación).
+ */
 export async function getObiras() {
   const { data, error } = await supabase
     .from("Obiras")
-    .select(`*, repeticiones:ObirasRepeticiones(*), acciones:ObirasAcciones(*),
+    .select(`*, repeticiones:ObirasRepeticiones(*),
+      acciones:ObirasAcciones(*,
+        evidencias:ObirasArchivos(id, path, nombre, tamano, tipo, created_at, usuario:profiles(nombre)),
+        historial:ObirasAccionesHistorial(id, evento, motivo, fecha_anterior, fecha_nueva, created_at,
+          usuario:profiles!ObirasAccionesHistorial_usuario_id_fkey(nombre),
+          responsable:profiles!ObirasAccionesHistorial_responsable_id_fkey(nombre))),
       aprobador:profiles!Obiras_aprobador_id_fkey(nombre),
       aprobaciones:ObirasAprobaciones(id, evento, motivo, created_at, usuario:profiles(nombre))`)
     .order("id", { ascending: true });
@@ -574,9 +582,72 @@ export async function resolverAprobacionObira(id, aprobar, motivo = null) {
 }
 
 /**
+ * Solo la persona asignada, mientras la contramedida está Pendiente (lo exige la base).
+ * Rechazar requiere motivo; el rechazo le llega por correo al responsable del ítem.
+ */
+export async function responderContramedida(accionId, aceptar, motivo = null) {
+  const { data, error } = await supabase.rpc("responder_contramedida", { p_accion_id: accionId, p_aceptar: aceptar, p_motivo: motivo });
+  if (error) throw error;
+  return data;
+}
+
+// Evidencia de las contramedidas: bucket privado "obiras-archivos", path {obira}/{contramedida}/{archivo}.
+// Adjuntan y borran la persona asignada, el responsable del ítem y los admins (lo exige la base).
+const BUCKET_OBIRAS = "obiras-archivos";
+const EVIDENCIA_URL_TTL = 60 * 60;
+
+// Las claves del bucket no admiten cualquier carácter: el nombre real queda en la tabla.
+const nombreArchivoSeguro = (nombre) => String(nombre || "archivo")
+  .normalize("NFD").replace(/[̀-ͯ]/g, "")
+  .replace(/[^A-Za-z0-9._-]+/g, "_").replace(/^_+|_+$/g, "").slice(-80) || "archivo";
+
+/** Sube un archivo y lo registra como evidencia de la contramedida. Devuelve la evidencia. */
+export async function subirEvidencia(obiraId, accionId, file) {
+  const path = `${obiraId}/${accionId}/${Date.now()}-${nombreArchivoSeguro(file.name)}`;
+  const { error: upErr } = await supabase.storage.from(BUCKET_OBIRAS)
+    .upload(path, file, { contentType: file.type || undefined });
+  if (upErr) throw upErr;
+  const { data: id, error } = await supabase.rpc("agregar_evidencia_contramedida", {
+    p_accion_id: accionId, p_path: path, p_nombre: file.name, p_tamano: file.size, p_tipo: file.type || null,
+  });
+  if (error) {
+    await supabase.storage.from(BUCKET_OBIRAS).remove([path]).catch(() => {});
+    throw error;
+  }
+  return { id, path, nombre: file.name, tamano: file.size, tipo: file.type || null, created_at: new Date().toISOString() };
+}
+
+/** Quita la evidencia y borra el archivo del bucket. */
+export async function eliminarEvidencia(id) {
+  const { data: path, error } = await supabase.rpc("eliminar_evidencia_contramedida", { p_id: id });
+  if (error) throw error;
+  if (path) {
+    const { error: e } = await supabase.storage.from(BUCKET_OBIRAS).remove([path]);
+    if (e) console.warn("No se pudo borrar el archivo de la evidencia", path, e.message);
+  }
+}
+
+/** Links temporales (1 hora) para ver o descargar la evidencia: { path: url }. */
+export async function urlsEvidencias(paths) {
+  if (!paths.length) return {};
+  const { data, error } = await supabase.storage.from(BUCKET_OBIRAS).createSignedUrls(paths, EVIDENCIA_URL_TTL);
+  if (error) throw error;
+  return Object.fromEntries((data || []).filter((d) => d.signedUrl).map((d) => [d.path, d.signedUrl]));
+}
+
+/** Borra archivos que ya no son evidencia registrada (por ejemplo, de una obira eliminada). */
+export async function borrarArchivosObira(paths) {
+  for (let i = 0; i < paths.length; i += 100) {
+    const { error } = await supabase.storage.from(BUCKET_OBIRAS).remove(paths.slice(i, i + 100));
+    if (error) console.warn("No se pudieron borrar archivos de la obira", error.message);
+  }
+}
+
+/**
  * Manda por correo lo pendiente de avisar de la obira: pedido de aprobación (al aprobador y a la
- * lista "obira_aprobacion" de Configuración), aprobación o rechazo (al responsable del ítem) y
- * contramedidas definitivas asignadas o con fecha nueva (a su responsable). Lo ya avisado no se repite;
+ * lista "obira_aprobacion" de Configuración), aprobación o rechazo (al responsable del ítem),
+ * contramedidas definitivas asignadas o con fecha nueva (a su responsable) y contramedidas
+ * rechazadas (al responsable del ítem). Lo ya avisado no se repite;
  * si un correo no sale, queda pendiente para el próximo guardado.
  * Devuelve { ok, enviados, fallidos: [{ email, error }], sinCorreo }.
  */

@@ -182,6 +182,37 @@ export function hoyISO() {
 }
 
 /** Clase de pill para el status de una acción. */
+/** Aceptación de una contramedida por la persona asignada. */
+export const ACEPTACION_PILL = { Pendiente: "pill-dim2", Aceptada: "pill-green", Rechazada: "pill-red" };
+
+/** Evidencia de las contramedidas: lo mismo que acepta el bucket obiras-archivos. */
+export const EVIDENCIA_MAX_MB = 10;
+export const EVIDENCIA_ACCEPT = "image/*,.pdf,.doc,.docx,.xls,.xlsx";
+const EVIDENCIA_TIPOS = new Set([
+  "image/jpeg", "image/png", "image/webp", "image/gif", "image/heic", "image/heif",
+  "application/pdf",
+  "application/msword", "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "application/vnd.ms-excel", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+]);
+const EVIDENCIA_EXT = /\.(jpe?g|png|webp|gif|heic|heif|pdf|docx?|xlsx?)$/i;
+
+/** Motivo por el que no se puede subir el archivo, o null si está bien. */
+export function errorArchivoEvidencia(file) {
+  if (file.size > EVIDENCIA_MAX_MB * 1024 * 1024) return `«${file.name}» pesa más de ${EVIDENCIA_MAX_MB} MB`;
+  if (file.type ? !EVIDENCIA_TIPOS.has(file.type) : !EVIDENCIA_EXT.test(file.name)) {
+    return `«${file.name}» no es una imagen, un PDF, un Word ni un Excel`;
+  }
+  return null;
+}
+
+/** 2048 → "2 KB" · 3_500_000 → "3,3 MB". */
+export function fmtTamano(bytes) {
+  const n = Number(bytes) || 0;
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${nf.format(Math.round(n / 1024))} KB`;
+  return `${nf.format(Math.round((n / 1024 / 1024) * 10) / 10)} MB`;
+}
+
 export function statusPill(status) {
   if (!status) return "pill-dim2";
   if (/implementada/i.test(status)) return "pill-green";
@@ -260,7 +291,7 @@ export async function exportarObirasXlsx(obiras) {
     "Status": a.status || "",
   })), [9, 60, 12, 22, 22]), "Gestión de anormalidades");
 
-  XLSX.utils.book_append_sheet(wb, hoja(XLSX, accionesDefinitivasRows(acciones("definitiva")), [9, 40, 60, 14, 22, 30]), "Contramedidas definitivas");
+  XLSX.utils.book_append_sheet(wb, hoja(XLSX, accionesDefinitivasRows(acciones("definitiva")), [9, 40, 60, 14, 22, 12, 30, 22, 10, 10]), "Contramedidas definitivas");
 
   XLSX.writeFile(wb, `obiras_${hoyISO()}.xlsx`);
 }
@@ -273,7 +304,11 @@ function accionesDefinitivasRows(items) {
     "Contramedida": a.descripcion,
     "Fecha de implementación": xlDate(a.fecha),
     "Responsable": a.responsable || "",
+    "Aceptación": a.aceptacion || "",
+    "Motivo del rechazo": a.aceptacion === "Rechazada" ? a.aceptacion_motivo || "" : "",
     "Status contramedida": a.status || "",
+    "Reprogramaciones": (a.historial || []).filter((h) => h.evento === "reprogramada").length,
+    "Evidencias": (a.evidencias || []).length,
   }));
 }
 
@@ -281,6 +316,6 @@ function accionesDefinitivasRows(items) {
 export async function exportarAccionesDefinitivasXlsx(items) {
   const XLSX = await import("xlsx");
   const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, hoja(XLSX, accionesDefinitivasRows(items), [9, 40, 60, 14, 22, 30]), "Contramedidas definitivas");
+  XLSX.utils.book_append_sheet(wb, hoja(XLSX, accionesDefinitivasRows(items), [9, 40, 60, 14, 22, 12, 30, 22, 10, 10]), "Contramedidas definitivas");
   XLSX.writeFile(wb, `contramedidas_definitivas_${hoyISO()}.xlsx`);
 }

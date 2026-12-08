@@ -7,7 +7,10 @@
 //     en NotificacionesConfig con tipo "obira_aprobacion".
 //   · aprobada / rechazada → al responsable del ítem y a quien la envió.
 //   · contramedida definitiva asignada o con fecha nueva → a su responsable (un correo
-//     por persona con todas sus novedades). Las ya implementadas no se avisan.
+//     por persona con todas sus novedades), que la tiene que aceptar o rechazar. Las ya
+//     implementadas no se avisan. Si se reprogramó, va el motivo.
+//   · contramedida rechazada por la persona asignada → al responsable del ítem, con el
+//     motivo, para que la reasigne o se la vuelva a enviar.
 // Nunca se avisa a quien hizo el cambio. Si a nadie le llega un correo, la marca se
 // libera para que el próximo guardado lo vuelva a intentar. Si quedaron varios
 // eventos sin avisar, solo se avisa el último (los anteriores ya no corren).
@@ -142,6 +145,9 @@ export function correoAcciones({ obira, nombre, acciones, link }) {
         <td style="padding:10px 12px;border-top:1px solid #eeece4;vertical-align:top;">
           <div style="font-size:13.5px;line-height:1.45;color:${DARK};white-space:pre-wrap;">${esc(a.descripcion)}</div>
           ${a.nueva ? badge("Nueva", "#2f6b2f", "#e6f2e1") : badge("Nueva fecha", "#7a5a10", "#fbf1d6")}
+          ${!a.nueva && a.motivo_reprogramacion
+            ? `<div style="font-size:12px;line-height:1.45;color:#7a5a10;margin-top:5px;">Motivo: ${esc(a.motivo_reprogramacion)}</div>`
+            : ""}
         </td>
         <td style="padding:10px 12px;border-top:1px solid #eeece4;vertical-align:top;text-align:right;white-space:nowrap;">
           ${cambioFecha}
@@ -159,10 +165,40 @@ export function correoAcciones({ obira, nombre, acciones, link }) {
       ${filas}
     </table>`;
   if (obira.causa_raiz) body += sectionTitle("Causa raíz") + cita(obira.causa_raiz);
+  if (nuevas) {
+    body += parrafo("Entrá a la obira para <b>aceptar o rechazar</b> " + (nuevas === 1 ? "la contramedida" : "las contramedidas nuevas") +
+      ". Si la rechazás, indicá el motivo: le llega al responsable del ítem para que la reasigne. Hasta que la aceptes, su status queda en Pendiente.");
+  }
   body += parrafo(obira.responsable
     ? `Si no podés cumplir la fecha, avisale a <b>${esc(obira.responsable)}</b>, responsable del ítem.`
     : "Si no podés cumplir la fecha, avisale al responsable del ítem.");
 
+  return { subject, html: layout({ tag: TAG, nombre, heading, body, link }) };
+}
+
+/**
+ * Contramedidas rechazadas por la persona asignada (al responsable del ítem).
+ * rechazos: [{ descripcion, fecha, motivo, quien, cuando }]
+ */
+export function correoRechazoContramedidas({ obira, nombre, rechazos, link }) {
+  const id = obira.id;
+  const n = rechazos.length;
+  const heading = n === 1
+    ? `${rechazos[0].quien || "La persona asignada"} rechazó una contramedida de la obira #${id}`
+    : `Rechazaron ${n} contramedidas de la obira #${id}`;
+  const subject = n === 1 ? `Obira #${id}: contramedida rechazada` : `Obira #${id}: ${n} contramedidas rechazadas`;
+
+  let body = resumenObira(obira);
+  body += sectionTitle(n === 1 ? "Contramedida rechazada" : "Contramedidas rechazadas");
+  body += rechazos.map((r) => `
+    <div style="margin-bottom:12px;">
+      ${cita(r.descripcion || "")}
+      <p style="margin:6px 0 6px;font-size:12.5px;color:#8a8a8a;">
+        Rechazada${r.quien ? ` por <b>${esc(r.quien)}</b>` : ""} · ${esc(fechaHora(r.cuando))}${r.fecha ? ` · Implementación prevista: ${esc(formatFecha(r.fecha))}` : ""}
+      </p>
+      ${r.motivo ? cita(`Motivo: ${r.motivo}`, true) : ""}
+    </div>`).join("");
+  body += parrafo("Desde la app, reasignala a otra persona o acordá los cambios y volvé a enviársela (editándola sin cambiar el responsable).");
   return { subject, html: layout({ tag: TAG, nombre, heading, body, link }) };
 }
 
@@ -194,13 +230,19 @@ export async function notificarObira({ db, obiraId, callerId, enviar, appUrl, pa
   if (error) throw error;
   const eventos = pend?.eventos || [];
   const acciones = pend?.acciones || [];
+  const rechazos = pend?.rechazos || [];
   const vacio = { ok: true, enviados: 0, fallidos: [], sinCorreo: [] };
-  if (!eventos.length && !acciones.length) return vacio;
+  if (!eventos.length && !acciones.length && !rechazos.length) return vacio;
 
   const liberarEventos = async (ids) => {
     if (!ids.length) return;
     const { error: e } = await db.from("ObirasAprobaciones").update({ notificado_at: null }).in("id", ids);
     if (e) console.error("notificar_obira: no se pudo liberar el aviso", e.message);
+  };
+  const liberarRechazos = async (ids) => {
+    if (!ids.length) return;
+    const { error: e } = await db.from("ObirasAccionesHistorial").update({ notificado_at: null }).in("id", ids);
+    if (e) console.error("notificar_obira: no se pudo liberar el aviso de rechazo", e.message);
   };
   const liberarAcciones = async (lista) => {
     for (const a of lista) {
@@ -244,10 +286,12 @@ export async function notificarObira({ db, obiraId, callerId, enviar, appUrl, pa
     const rechazo = ev?.evento === "reenviada" ? anteriores.find((h) => h.evento === "rechazada") : null;
 
     const accionesAvisar = acciones.filter((a) => a.responsable_id && a.responsable_id !== callerId && !implementada(a.status));
+    // Si quien rechazó es el mismo responsable del ítem, no hay a quién avisarle.
+    const rechazosAvisar = rechazos.filter((r) => obira.responsable_id && r.usuario_id !== obira.responsable_id);
 
     gente = await usuarios(db, [
       obira.aprobador_id, obira.responsable_id, ev?.usuario_id, envio?.usuario_id, ...copias,
-      ...accionesAvisar.map((a) => a.responsable_id),
+      ...accionesAvisar.map((a) => a.responsable_id), ...rechazosAvisar.map((r) => r.usuario_id),
     ]);
     const nombre = (id) => gente.get(id)?.nombre || "";
 
@@ -275,6 +319,20 @@ export async function notificarObira({ db, obiraId, callerId, enviar, appUrl, pa
       });
     }
 
+    if (rechazosAvisar.length) {
+      trabajos.push({
+        tipo: "rechazo",
+        destinatarios: [obira.responsable_id].filter((id) => id !== callerId),
+        correo: (u) => correoRechazoContramedidas({
+          obira, nombre: u.nombre || "equipo", link,
+          rechazos: rechazosAvisar.map((r) => ({
+            descripcion: r.descripcion, fecha: r.fecha, motivo: r.motivo, quien: nombre(r.usuario_id), cuando: r.created_at,
+          })),
+        }),
+        liberar: () => liberarRechazos(rechazosAvisar.map((r) => r.id)),
+      });
+    }
+
     const porResponsable = new Map();
     for (const a of accionesAvisar) {
       if (!porResponsable.has(a.responsable_id)) porResponsable.set(a.responsable_id, []);
@@ -294,6 +352,7 @@ export async function notificarObira({ db, obiraId, callerId, enviar, appUrl, pa
   } catch (e) {
     await liberarEventos(eventos.map((x) => x.id));
     await liberarAcciones(acciones);
+    await liberarRechazos(rechazos.map((x) => x.id));
     throw e;
   }
 

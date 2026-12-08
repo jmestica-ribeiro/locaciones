@@ -1,10 +1,11 @@
 import React from 'react';
 import { Icon, clsx } from '../components.jsx';
 import { Select } from '../ui/Select.jsx';
-import { guardarObira, deleteObira, resolverAprobacionObira } from '../supabase.js';
+import { guardarObira, deleteObira, resolverAprobacionObira, responderContramedida, borrarArchivosObira } from '../supabase.js';
+import { EvidenciasContramedida } from './EvidenciasContramedida.jsx';
 // Los correos de aviso los manda ObirasView (notificarObira) cuando el drawer avisa que se guardó.
 import {
-  SECTORES, UNIDADES, ESTADO_PILL, STATUS_ANORMALIDAD, STATUS_DEFINITIVA, ISHIKAWA, ETAPAS,
+  SECTORES, UNIDADES, ESTADO_PILL, ACEPTACION_PILL, STATUS_ANORMALIDAD, STATUS_DEFINITIVA, ISHIKAWA, ETAPAS,
   estaAprobada, ultimoEvento, progresoEtapas, errorFechaRepeticion, sumarDias, tiempoTotal,
   fmtTiempoTotal, fmtEnHoras, fmtFecha, fmtFechaHora, hoyISO, porOrden, porFecha,
 } from '../obiras.js';
@@ -66,12 +67,12 @@ function Campo({ label, req, error, hint, span, children }) {
   );
 }
 
-function Control({ col, value, onChange, bad }) {
-  const common = { value: value ?? "", onChange: (e) => onChange(e.target.value) };
+function Control({ col, value, onChange, bad, disabled }) {
+  const common = { value: value ?? "", onChange: (e) => onChange(e.target.value), disabled };
   if (col.type === "select") {
     return (
       <Select allowEmpty searchable={col.searchable} placeholder={col.placeholder} invalid={bad} aria-label={col.label}
-        value={value ?? ""} onChange={onChange} options={col.options} />
+        value={value ?? ""} onChange={onChange} options={col.options} disabled={disabled} />
     );
   }
   if (col.type === "textarea") {
@@ -158,30 +159,50 @@ function textoCelda(col, fila) {
   return String(v);
 }
 
-/* ── Lista editable (repeticiones / anormalidades / contramedidas definitivas) ── */
-function ListaEditable({ etapa, bloqueada, descripcion, extraHead, nota, notaError, addLabel, addDisabled, columnas, filas, onChange, errorFila, vacio }) {
+/*
+ * ── Lista editable (repeticiones / anormalidades / contramedidas definitivas) ──
+ * Columnas: { key, label, type, required, validate, ... } y, opcionales:
+ *   th                      título más corto para la tabla (en el formulario va label)
+ *   render(fila)            contenido propio de la celda de la tabla
+ *   soloTabla               no se edita (no aparece en el formulario de la fila)
+ *   disabled(draft) / hint(draft)   bloquea el campo o le agrega una aclaración
+ * Para las contramedidas, además:
+ *   extraEditor({ draft, setDraft, errs })   campos y avisos debajo del formulario de la fila
+ *   validarFila(draft) → { key: true | "mensaje" }
+ *   alConfirmar(draft) → la fila que se guarda en la lista
+ *   puedeBorrar(fila) → true | "motivo por el que no"
+ *   detalleFila(fila) → contenido de una fila extra debajo (o null)
+ */
+function ListaEditable({
+  etapa, bloqueada, descripcion, extraHead, nota, notaError, addLabel, addDisabled, columnas, filas, onChange, errorFila, vacio,
+  extraEditor, validarFila, alConfirmar, puedeBorrar, detalleFila,
+}) {
   const [edit, setEdit] = React.useState(null); // { key: string|null (null = nueva), draft, errs }
 
   if (bloqueada) {
     return <section className="obi-sec" data-etapa={etapa}><EtapaBand n={etapa} bloqueada /></section>;
   }
 
-  const abrirNueva = () => setEdit({ key: null, draft: Object.fromEntries(columnas.map((c) => [c.key, c.default ?? ""])), errs: {} });
+  const editables = columnas.filter((c) => !c.soloTabla);
+  const abrirNueva = () => setEdit({ key: null, draft: Object.fromEntries(editables.map((c) => [c.key, c.default ?? ""])), errs: {} });
   const abrirEdicion = (fila) => setEdit({ key: fila._key, draft: { ...fila }, errs: {} });
   const setDraft = (k, v) => setEdit((e) => ({ ...e, draft: { ...e.draft, [k]: v }, errs: { ...e.errs, [k]: false } }));
 
   // errs[key]: true (marca el campo) o un texto (además se muestra debajo).
   const confirmar = () => {
     const errs = {};
-    columnas.forEach((c) => {
+    editables.forEach((c) => {
+      if (c.disabled?.(edit.draft)) return;
       const v = String(edit.draft[c.key] ?? "").trim();
       if (c.required && !v) errs[c.key] = true;
       else if (c.type === "number" && v && !(Number(v) >= 0)) errs[c.key] = true;
       else if (v && c.validate) errs[c.key] = c.validate(v) || false;
     });
+    Object.assign(errs, validarFila?.(edit.draft) || {});
     if (Object.values(errs).some(Boolean)) { setEdit((e) => ({ ...e, errs })); return; }
-    if (edit.key === null) onChange([...filas, { ...edit.draft, _key: nuevaKey() }]);
-    else onChange(filas.map((f) => (f._key === edit.key ? { ...f, ...edit.draft } : f)));
+    const fila = alConfirmar ? alConfirmar(edit.draft) : edit.draft;
+    if (edit.key === null) onChange([...filas, { ...fila, _key: nuevaKey() }]);
+    else onChange(filas.map((f) => (f._key === edit.key ? { ...f, ...fila } : f)));
     setEdit(null);
   };
 
@@ -205,13 +226,16 @@ function ListaEditable({ etapa, bloqueada, descripcion, extraHead, nota, notaErr
       {edit && (
         <div className="obi-subform">
           <div className="obi-grid">
-            {columnas.map((c) => (
-              <Campo key={c.key} label={c.label} req={c.required} span={c.span}
+            {editables.map((c) => (
+              <Campo key={c.key} label={c.label} req={c.required && !c.disabled?.(edit.draft)} span={c.span}
+                hint={c.hint?.(edit.draft) || null}
                 error={typeof edit.errs[c.key] === "string" ? edit.errs[c.key] : null}>
-                <Control col={c} value={edit.draft[c.key]} onChange={(v) => setDraft(c.key, v)} bad={!!edit.errs[c.key]} />
+                <Control col={c} value={edit.draft[c.key]} onChange={(v) => setDraft(c.key, v)} bad={!!edit.errs[c.key]}
+                  disabled={!!c.disabled?.(edit.draft)} />
               </Campo>
             ))}
           </div>
+          {extraEditor?.({ draft: edit.draft, setDraft, errs: edit.errs })}
           <div className="obi-subform-actions">
             <button type="button" className="btn btn-cream btn-sm" onClick={() => setEdit(null)}>Cancelar</button>
             <button type="button" className="btn btn-gold btn-sm" onClick={confirmar}>
@@ -228,27 +252,39 @@ function ListaEditable({ etapa, bloqueada, descripcion, extraHead, nota, notaErr
           <table className="rec-table obi-subtable">
             <thead>
               <tr>
-                {columnas.map((c) => <th key={c.key}>{c.label}</th>)}
+                {columnas.map((c) => <th key={c.key}>{c.th ?? c.label}</th>)}
                 <th />
               </tr>
             </thead>
             <tbody>
               {filas.map((f) => {
                 const err = errorFila?.(f);
+                const borrable = puedeBorrar ? puedeBorrar(f) : true;
+                const detalle = detalleFila?.(f);
                 return (
-                  <tr key={f._key} className={clsx(edit?.key === f._key && "obi-editing")}>
-                    {columnas.map((c) => (
-                      <td key={c.key} className={clsx(c.wrap && "obi-wrap", !c.wrap && "obi-nowrap", err && c.type === "date" && "obi-cell-err")}
-                        title={err && c.type === "date" ? err : undefined}>
-                        {err && c.type === "date" && <Icon name="alert" size={13} />}
-                        {textoCelda(c, f)}
+                  <React.Fragment key={f._key}>
+                    <tr className={clsx(edit?.key === f._key && "obi-editing", detalle && "obi-con-detalle")}>
+                      {columnas.map((c) => (
+                        <td key={c.key} className={clsx(c.wrap && "obi-wrap", !c.wrap && "obi-nowrap", err && c.type === "date" && "obi-cell-err")}
+                          title={err && c.type === "date" ? err : undefined}>
+                          {err && c.type === "date" && <Icon name="alert" size={13} />}
+                          {c.render ? c.render(f) : textoCelda(c, f)}
+                        </td>
+                      ))}
+                      <td className="rec-actions">
+                        <button type="button" className="icon-btn" title="Editar" onClick={() => abrirEdicion(f)}><Icon name="edit" size={15} /></button>
+                        <button type="button" className="icon-btn icon-btn-red" disabled={borrable !== true}
+                          title={borrable === true ? "Quitar" : borrable} onClick={() => borrar(f._key)}>
+                          <Icon name="trash" size={15} />
+                        </button>
                       </td>
-                    ))}
-                    <td className="rec-actions">
-                      <button type="button" className="icon-btn" title="Editar" onClick={() => abrirEdicion(f)}><Icon name="edit" size={15} /></button>
-                      <button type="button" className="icon-btn icon-btn-red" title="Quitar" onClick={() => borrar(f._key)}><Icon name="trash" size={15} /></button>
-                    </td>
-                  </tr>
+                    </tr>
+                    {detalle && (
+                      <tr className="obi-detalle">
+                        <td colSpan={columnas.length + 1}>{detalle}</td>
+                      </tr>
+                    )}
+                  </React.Fragment>
                 );
               })}
             </tbody>
@@ -266,20 +302,48 @@ const COLS_ANORMALIDAD = [
   { key: "status", label: "Status", type: "select", options: STATUS_ANORMALIDAD },
 ];
 
-// El responsable de una contramedida definitiva es un usuario: le llega un correo cuando se la
-// asignan o cambia la fecha (send-notification-email, action notificar_obira).
-const colsDefinitiva = (usuarios) => [
-  { key: "descripcion", label: "Contramedida", type: "textarea", required: true, span: 4, wrap: true },
-  { key: "fecha", label: "Fecha de implementación de contramedida", type: "date" },
-  {
-    key: "responsable_id", label: "Responsable", type: "select", options: usuarios, required: true,
-    searchable: true, placeholder: "Elegir un usuario", fallback: "responsable",
-  },
-  { key: "status", label: "Status contramedida", type: "select", options: STATUS_DEFINITIVA },
-];
+/* ── Contramedidas definitivas (etapa 7) ────────────────────────────────── */
+// El responsable de cada contramedida es un usuario: le llega un correo cuando se la asignan o
+// cambia la fecha, y la acepta o la rechaza (con motivo). Hasta que la acepta, su status queda en
+// Pendiente. Una fecha ya cargada la cambia solo el responsable del ítem (o un admin), con motivo.
+// La evidencia se adjunta en el momento. La base aplica las mismas reglas (guardar_obira).
+
+const nombreDe = (p) => p?.nombre?.trim() || "—";
+
+function textoHistorial(h) {
+  switch (h.evento) {
+    case "aceptada": return <>Aceptada por <b>{nombreDe(h.usuario)}</b></>;
+    case "rechazada": return <>Rechazada por <b>{nombreDe(h.usuario)}</b>{h.motivo && <>: «{h.motivo}»</>}</>;
+    case "reasignada": return <>Asignada a <b>{nombreDe(h.responsable)}</b> por {nombreDe(h.usuario)}</>;
+    case "reenviada": return <>Reenviada a <b>{nombreDe(h.responsable)}</b> por {nombreDe(h.usuario)}</>;
+    case "reprogramada":
+      return (
+        <>
+          Reprogramada del {fmtFecha(h.fecha_anterior)} al {h.fecha_nueva ? fmtFecha(h.fecha_nueva) : "(sin fecha)"} por{" "}
+          <b>{nombreDe(h.usuario)}</b>{h.motivo && <>: «{h.motivo}»</>}
+        </>
+      );
+    default: return h.evento;
+  }
+}
+
+function HistorialContramedida({ historial = [] }) {
+  if (!historial.length) return null;
+  const lista = [...historial].sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
+  return (
+    <div className="obi-cm-hist">
+      <div className="obi-evid-titulo"><Icon name="clock" size={14} /> Historial</div>
+      <ul>
+        {lista.map((h) => (
+          <li key={h.id}><span className="obi-cm-hist-fecha">{fmtFechaHora(h.created_at)}</span> {textoHistorial(h)}</li>
+        ))}
+      </ul>
+    </div>
+  );
+}
 
 /* ── Drawer ─────────────────────────────────────────────────────────────── */
-export function ObiraDrawer({ obira, ubicaciones = [], responsables = [], usuarios = [], miId, isAdmin, onClose, onSaved, onDeleted }) {
+export function ObiraDrawer({ obira, ubicaciones = [], responsables = [], usuarios = [], miId, isAdmin, onClose, onSaved, onDeleted, onActualizada }) {
   const esNueva = !obira?.id;
 
   // Flujo de aprobación: se mira el estado guardado, no el del formulario.
@@ -295,7 +359,11 @@ export function ObiraDrawer({ obira, ubicaciones = [], responsables = [], usuari
   const finalizacion = ultimoEvento(obira, "finalizada");
   const opcionesUsuario = React.useMemo(
     () => usuarios.map((u) => ({ value: u.id, label: u.nombre?.trim() || "(sin nombre)" })), [usuarios]);
-  const COLS_DEFINITIVA = React.useMemo(() => colsDefinitiva(opcionesUsuario), [opcionesUsuario]);
+  // Contramedidas tal como están guardadas: para saber qué cambió en el formulario.
+  const guardadas = React.useMemo(
+    () => new Map((obira?.acciones || []).filter((a) => a.tipo === "definitiva").map((a) => [a.id, a])), [obira]);
+  const soyRespItem = !esNueva && !!miId && obira.responsable_id === miId;
+  const puedeReprogramar = soyRespItem || !!isAdmin;
 
   // En una obira nueva, el responsable del ítem es por defecto quien la carga.
   const [form, setForm] = React.useState(() => (obira ? desdeObira(obira) : { ...vacia(), responsable_id: miId || "" }));
@@ -314,6 +382,8 @@ export function ObiraDrawer({ obira, ubicaciones = [], responsables = [], usuari
   const [rechazando, setRechazando] = React.useState(false);
   const [motivo, setMotivo] = React.useState("");
   const [errMotivo, setErrMotivo] = React.useState(false);
+  const [cmAbiertas, setCmAbiertas] = React.useState(() => new Set()); // contramedidas con el detalle abierto (_key)
+  const [respondiendo, setRespondiendo] = React.useState(null);       // rechazo en curso: { key, motivo, err }
 
   const bodyRef = React.useRef(null);
 
@@ -341,7 +411,7 @@ export function ObiraDrawer({ obira, ubicaciones = [], responsables = [], usuari
     : finalizada ? (repNueva ? "En proceso" : "Finalizada")
       : (estadoGuardado === "En proceso" || hayAnalisis) ? "En proceso" : "Sin iniciar";
   const total = tiempoTotal(form, reps);
-  const contramedidasPendientes =defin.filter((a) => !/implementada/i.test(a.status || "")).length;
+  const contramedidasPendientes = defin.filter((a) => !/implementada/i.test(a.status || "")).length;
 
   /* ── Repeticiones: fecha posterior a la ocurrencia y no futura ── */
   const hoy = hoyISO();
@@ -391,9 +461,11 @@ export function ObiraDrawer({ obira, ubicaciones = [], responsables = [], usuari
     return true;
   };
 
+  // Contramedidas: el motivo si se reprogramó y reenviar si se le vuelve a mandar una rechazada.
   const accionPayload = (tipo) => (a) => ({
     id: a.id || null, tipo, descripcion: a.descripcion, fecha: a.fecha || null,
     responsable: a.responsable, responsable_id: a.responsable_id || null, status: a.status,
+    ...(tipo === "definitiva" ? { motivo_reprogramacion: a.motivo_reprogramacion || null, reenviar: !!a._reenviar } : {}),
   });
 
   // estado: solo "Finalizada" (finalizar) o "En proceso" (reabrir); si no, el guardado y la base lo calcula.
@@ -450,10 +522,218 @@ export function ObiraDrawer({ obira, ubicaciones = [], responsables = [], usuari
     }
   };
 
+  /* ── Contramedidas definitivas ── */
+
+  /** Aceptación con la que queda al guardar: Pendiente si es nueva, se reasignó o se le reenvía. */
+  const aceptacionDe = (f) => {
+    const g = f.id && guardadas.get(f.id);
+    if (!g || (f.responsable_id || "") !== (g.responsable_id || "") || f._reenviar) return { valor: "Pendiente", alGuardar: true };
+    return { valor: f.aceptacion || "Pendiente", alGuardar: false };
+  };
+  /** El status se habilita cuando la persona asignada (la guardada) ya la aceptó. */
+  const aceptadaEn = (d) => {
+    const g = d.id && guardadas.get(d.id);
+    return !!g && g.aceptacion === "Aceptada" && (d.responsable_id || "") === (g.responsable_id || "");
+  };
+  /** Le toca al usuario actual aceptarla o rechazarla. */
+  const meToca = (f) => {
+    const g = f.id && guardadas.get(f.id);
+    return !!g && !!miId && g.responsable_id === miId && (g.aceptacion || "Pendiente") === "Pendiente" && !aceptacionDe(f).alGuardar;
+  };
+  const puedeEvidencia = (f) => {
+    const g = f.id && guardadas.get(f.id);
+    return !!g && (!!isAdmin || soyRespItem || (!!miId && g.responsable_id === miId));
+  };
+  const misPendientes = aprobada ? defin.filter(meToca) : [];
+
+  const toggleCm = (key) => setCmAbiertas((s) => {
+    const n = new Set(s);
+    if (n.has(key)) n.delete(key); else n.add(key);
+    return n;
+  });
+
+  // La evidencia se sube en el momento: no marca el formulario como modificado.
+  const cambiarEvidencias = (key, evidencias) => {
+    setDefin((filas) => filas.map((f) => (f._key === key ? { ...f, evidencias } : f)));
+    onActualizada?.(obira.id);
+  };
+
+  /** Aceptar o rechazar (solo la persona asignada). Si hay cambios sin guardar, se guardan antes. */
+  const responderCm = async (f, aceptar) => {
+    const motivoRechazo = respondiendo?.key === f._key ? respondiendo.motivo.trim() : "";
+    if (!aceptar && !motivoRechazo) { setRespondiendo((r) => ({ ...r, err: true })); return; }
+    if (dirty && !listoParaGuardar()) return;
+    setSaving(true);
+    setErrorGuardar(null);
+    try {
+      if (dirty) await guardar();
+      await responderContramedida(f.id, aceptar, aceptar ? null : motivoRechazo);
+      onSaved(obira.id, {
+        mensaje: aceptar ? "Contramedida aceptada" : "Contramedida rechazada: le avisamos al responsable del ítem",
+      });
+    } catch (err) {
+      setErrorGuardar(err.message || "No se pudo registrar la respuesta");
+      setSaving(false);
+    }
+  };
+
+  const colsDefinitiva = [
+    { key: "descripcion", label: "Contramedida", type: "textarea", required: true, span: 4, wrap: true },
+    {
+      key: "fecha", label: "Fecha de implementación de contramedida", th: "Fecha de implementación", type: "date",
+      disabled: (d) => !puedeReprogramar && !!guardadas.get(d.id)?.fecha,
+      hint: (d) => (!puedeReprogramar && guardadas.get(d.id)?.fecha ? "Solo el responsable del ítem puede reprogramarla" : null),
+    },
+    {
+      key: "responsable_id", label: "Responsable", type: "select", options: opcionesUsuario, required: true,
+      searchable: true, placeholder: "Elegir un usuario", fallback: "responsable",
+      hint: (d) => {
+        const g = guardadas.get(d.id);
+        return g && d.responsable_id && d.responsable_id !== g.responsable_id ? "Al guardar le llega un correo para que la acepte" : null;
+      },
+    },
+    {
+      key: "aceptacion", label: "Aceptación", soloTabla: true,
+      render: (f) => {
+        if (meToca(f)) {
+          return (
+            <div className="obi-cm-responder">
+              <button type="button" className="btn btn-gold btn-xs" onClick={() => responderCm(f, true)} disabled={saving}>
+                <Icon name="check" size={12} /> Aceptar
+              </button>
+              <button type="button" className="btn btn-xs obi-btn-danger" disabled={saving}
+                onClick={() => setRespondiendo({ key: f._key, motivo: "", err: false })}>
+                <Icon name="x" size={12} /> Rechazar
+              </button>
+            </div>
+          );
+        }
+        const a = aceptacionDe(f);
+        return (
+          <>
+            <span className={clsx("pill", ACEPTACION_PILL[a.valor])}>{a.valor}</span>
+            {a.alGuardar && aprobada && <div className="obi-cell-sub">se avisa al guardar</div>}
+          </>
+        );
+      },
+    },
+    {
+      key: "status", label: "Status contramedida", th: "Status", type: "select", options: STATUS_DEFINITIVA, default: "Pendiente",
+      disabled: (d) => !aceptadaEn(d),
+      hint: (d) => (aceptadaEn(d) ? null : "Se habilita cuando la persona asignada la acepte"),
+    },
+    {
+      key: "evidencias", label: "Evidencia", soloTabla: true,
+      render: (f) => {
+        const abierta = cmAbiertas.has(f._key);
+        return (
+          <button type="button" className={clsx("obi-evid-btn", abierta && "is-open")} onClick={() => toggleCm(f._key)}
+            aria-expanded={abierta} title={abierta ? "Ocultar evidencia e historial" : "Ver evidencia e historial"}>
+            <Icon name="paperclip" size={14} /> {f.evidencias?.length || 0}
+            <Icon name={abierta ? "chevUp" : "chevDown"} size={12} />
+          </button>
+        );
+      },
+    },
+  ];
+
+  const validarCm = (d) => {
+    const g = d.id && guardadas.get(d.id);
+    if (g?.fecha && (d.fecha || "") !== g.fecha && !String(d.motivo_reprogramacion || "").trim()) {
+      return { motivo_reprogramacion: "Indicá el motivo de la reprogramación" };
+    }
+    return {};
+  };
+
+  const alConfirmarCm = (d) => {
+    const g = d.id && guardadas.get(d.id);
+    const fila = { ...d };
+    if (!aceptadaEn(d)) fila.status = "Pendiente";
+    // Editar una rechazada sin cambiarle el responsable es volver a enviársela.
+    if (g?.aceptacion === "Rechazada" && (d.responsable_id || "") === (g.responsable_id || "")) fila._reenviar = true;
+    if (!g?.fecha || (d.fecha || "") === g.fecha) delete fila.motivo_reprogramacion;
+    return fila;
+  };
+
+  const editorCm = ({ draft, setDraft, errs }) => {
+    const g = draft.id && guardadas.get(draft.id);
+    const reenvio = g?.aceptacion === "Rechazada" && (draft.responsable_id || "") === (g.responsable_id || "");
+    const reprograma = !!g?.fecha && (draft.fecha || "") !== g.fecha;
+    return (
+      <>
+        {reenvio && (
+          <div className="obi-note obi-note-aviso">
+            <Icon name="alert" size={13} />
+            {nombreDe({ nombre: g.responsable })} la rechazó{g.aceptacion_motivo ? `: «${g.aceptacion_motivo}»` : ""}.
+            Al aplicar los cambios se la volvemos a enviar para que la acepte. Si no, elegí otro responsable.
+          </div>
+        )}
+        {reprograma && (
+          <div className="obi-grid obi-cm-reprog">
+            <Campo label="Motivo de la reprogramación" req span={4}
+              error={typeof errs.motivo_reprogramacion === "string" ? errs.motivo_reprogramacion : null}
+              hint={`Pasa del ${fmtFecha(g.fecha)} al ${draft.fecha ? fmtFecha(draft.fecha) : "(sin fecha)"}. Queda en el historial y le avisamos por correo a la persona asignada.`}>
+              <textarea className={clsx("textarea", errs.motivo_reprogramacion && "bad")} rows={2}
+                placeholder="Qué se acordó con los involucrados"
+                value={draft.motivo_reprogramacion || ""} onChange={(e) => setDraft("motivo_reprogramacion", e.target.value)} />
+            </Campo>
+          </div>
+        )}
+      </>
+    );
+  };
+
+  const detalleCm = (f) => {
+    const abierta = cmAbiertas.has(f._key);
+    const rechazandoEsta = respondiendo?.key === f._key;
+    const rechazadaSinReenvio = f.aceptacion === "Rechazada" && !aceptacionDe(f).alGuardar;
+    if (!abierta && !rechazandoEsta && !rechazadaSinReenvio) return null;
+    const ultRechazo = (f.historial || []).filter((h) => h.evento === "rechazada")
+      .reduce((u, h) => (!u || String(h.created_at) > String(u.created_at) ? h : u), null);
+    return (
+      <div className="obi-cm-detalle">
+        {rechazandoEsta && (
+          <div className="obi-rechazo obi-cm-rechazo">
+            <Campo label="Motivo del rechazo" req error={respondiendo.err && "Indicá el motivo del rechazo"}>
+              <textarea className={clsx("textarea", respondiendo.err && "bad")} rows={2} autoFocus
+                placeholder="Por qué no podés hacerte cargo: le llega al responsable del ítem para que la reasigne"
+                value={respondiendo.motivo} onChange={(e) => setRespondiendo((r) => ({ ...r, motivo: e.target.value, err: false }))} />
+            </Campo>
+            <div className="obi-subform-actions">
+              <button type="button" className="btn btn-cream btn-sm" disabled={saving} onClick={() => setRespondiendo(null)}>Cancelar</button>
+              <button type="button" className="btn btn-sm btn-danger" disabled={saving} onClick={() => responderCm(f, false)}>
+                <Icon name="x" size={14} /> Confirmar rechazo
+              </button>
+            </div>
+          </div>
+        )}
+        {rechazadaSinReenvio && (
+          <div className="obi-note obi-note-err">
+            <Icon name="alert" size={13} />
+            Rechazada{ultRechazo ? ` por ${nombreDe(ultRechazo.usuario)} el ${fmtFechaHora(ultRechazo.created_at)}` : ""}
+            {f.aceptacion_motivo ? `: «${f.aceptacion_motivo}»` : ""}.{" "}
+            {puedeReprogramar ? "Editala para reasignarla o volver a enviársela." : "El responsable del ítem tiene que reasignarla."}
+          </div>
+        )}
+        {abierta && (
+          <>
+            {f.id
+              ? <EvidenciasContramedida obiraId={obira.id} accion={f} puede={puedeEvidencia(f)} onCambio={(evs) => cambiarEvidencias(f._key, evs)} />
+              : <p className="obi-evid-vacio">Guardá la obira para adjuntar evidencia a esta contramedida.</p>}
+            <HistorialContramedida historial={f.historial} />
+          </>
+        )}
+      </div>
+    );
+  };
+
   const handleEliminar = async () => {
     setEliminando(true);
     try {
       await deleteObira(obira.id);
+      // Los registros de evidencia se borran con la obira; los archivos del bucket, desde acá.
+      const archivos = (obira.acciones || []).flatMap((a) => (a.evidencias || []).map((e) => e.path));
+      if (archivos.length) borrarArchivosObira(archivos).catch(() => {});
       onDeleted(obira.id);
     } catch (err) {
       setErrorGuardar(err.message || "No se pudo eliminar la obira");
@@ -548,6 +828,18 @@ export function ObiraDrawer({ obira, ubicaciones = [], responsables = [], usuari
                 {rechazo && <> por {rechazo.usuario?.nombre || "—"} el {fmtFechaHora(rechazo.created_at)}</>}
                 {rechazo?.motivo && <>: «{rechazo.motivo}»</>}.{" "}
                 Corregí lo que haga falta y reenviala a aprobación.
+              </div>
+            </div>
+          )}
+          {misPendientes.length > 0 && (
+            <div className="obi-banner is-pendiente">
+              <Icon name="clock" size={16} />
+              <div className="obi-banner-txt">
+                <b>{misPendientes.length === 1 ? "Tenés una contramedida para aceptar o rechazar" : `Tenés ${misPendientes.length} contramedidas para aceptar o rechazar`}</b>{" "}
+                en la etapa 7. Hasta que la aceptes, su status queda en Pendiente.
+              </div>
+              <div className="obi-banner-actions">
+                <button type="button" className="btn btn-cream btn-sm" onClick={() => irAEtapa(7)}>Ver</button>
               </div>
             </div>
           )}
@@ -732,12 +1024,18 @@ export function ObiraDrawer({ obira, ubicaciones = [], responsables = [], usuari
             etapa={7}
             bloqueada={!aprobada}
             descripcion="Contramedidas tendientes a eliminar definitivamente las causas raíz del modo de falla"
-            nota="El responsable de cada contramedida recibe un correo cuando se la asignás o cuando cambia la fecha de implementación."
+            nota={"El responsable de cada contramedida recibe un correo y la acepta o la rechaza: hasta que la acepta, su status queda en Pendiente. " +
+              "Una fecha ya cargada la reprograma solo el responsable del ítem, con motivo."}
             addLabel="Agregar"
-            columnas={COLS_DEFINITIVA}
+            columnas={colsDefinitiva}
             filas={defin}
             onChange={cambiarLista(setDefin)}
             vacio="Sin contramedidas definitivas."
+            extraEditor={editorCm}
+            validarFila={validarCm}
+            alConfirmar={alConfirmarCm}
+            puedeBorrar={(f) => (f.evidencias?.length ? "Tiene evidencia adjunta: borrala antes de quitar la contramedida" : true)}
+            detalleFila={detalleCm}
           />
         </div>
 

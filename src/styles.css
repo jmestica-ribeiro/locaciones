@@ -2520,6 +2520,40 @@ body {
   margin-top: 10px; padding: 16px; text-align: center; font-size: 12.5px;
   color: var(--on-cream-2); background: rgba(255,255,255,0.6); border: 1px dashed var(--line-cream);
 }
+/* Contramedidas: aceptación, detalle (evidencia e historial) y reprogramación */
+.obi-cell-sub { margin-top: 3px; font-size: 11px; font-style: italic; color: var(--on-cream-2); }
+.obi-cm-responder { display: flex; gap: 6px; flex-wrap: wrap; }
+.obi-subtable tr.obi-con-detalle td { border-bottom: 0; }
+.obi-subtable tr.obi-detalle td { padding: 0 14px 14px; background: rgba(255,255,255,0.6); }
+.obi-cm-detalle { display: grid; gap: 12px; padding: 12px 14px; background: rgba(42,38,32,0.03); border: 1px solid var(--line-cream); }
+.obi-cm-detalle > .obi-note { margin: 0; }
+.obi-cm-rechazo { margin: 0; }
+.obi-cm-reprog { margin-top: 12px; }
+.obi-note-aviso { margin: 12px 0 0; font-style: normal; color: #8a5a10; }
+.obi-evid-btn {
+  display: inline-flex; align-items: center; gap: 5px; padding: 4px 8px; font-size: 12.5px; font-weight: 600;
+  color: var(--on-cream-2); background: transparent; border: 1px solid var(--line-cream); cursor: pointer;
+}
+.obi-evid-btn:hover, .obi-evid-btn.is-open { color: var(--gold-deep); border-color: rgba(231,177,58,0.55); background: rgba(231,177,58,0.08); }
+.obi-evid-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.obi-evid-titulo { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--on-cream-2); }
+.obi-evid-vacio { margin: 6px 0 0; font-size: 12.5px; color: var(--on-cream-2); }
+.obi-evid-lista { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 4px; }
+.obi-evid-lista li { display: flex; align-items: center; gap: 8px; padding: 6px 8px; background: #fff; border: 1px solid var(--line-cream); }
+.obi-evid-lista li.is-borrando { border-color: rgba(226,73,59,0.45); }
+.obi-evid-lista li > svg { flex: none; color: var(--on-cream-2); }
+.obi-evid-nombre { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 600; color: var(--on-cream); }
+a.obi-evid-nombre:hover { color: var(--gold-deep); text-decoration: underline; }
+.obi-evid-meta { margin-left: auto; flex: none; font-size: 11.5px; color: var(--on-cream-2); white-space: nowrap; }
+.obi-evid-confirm { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--red); }
+.obi-evid-lista .icon-btn { width: 28px; height: 28px; display: inline-grid; place-items: center; }
+.obi-cm-hist ul { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 4px; font-size: 12.5px; color: var(--on-cream); }
+.obi-cm-hist-fecha { color: var(--on-cream-2); font-variant-numeric: tabular-nums; margin-right: 4px; }
+@media (max-width: 640px) {
+  .obi-evid-lista li { flex-wrap: wrap; }
+  .obi-evid-meta { margin-left: 23px; width: 100%; }
+}
+
 .obi-ishikawa { margin-top: 16px; }
 .obi-ishikawa .textarea { min-height: 76px; }
 .obi-ishikawa-label { display: inline-flex; align-items: center; gap: 6px; }
