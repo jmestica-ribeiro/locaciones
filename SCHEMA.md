@@ -263,8 +263,9 @@ Perfiles de usuario vinculados al sistema de autenticación de Supabase Auth.
 | `nombre` | text | SÍ | Nombre visible del usuario |
 | `rol` | text | NO | Rol del usuario: `"admin"` o `"operador"` |
 | `created_at` | timestamptz | SÍ | Fecha de creación |
+| `aprueba_obiras` | boolean | NO | Gerente o supervisor que se puede elegir como responsable de aprobación de una obira (default `false`). Se marca en Configuración › Usuarios |
 
-**Restricción:** `rol` solo acepta los valores `"admin"` u `"operador"`.
+**Restricción:** `rol` solo acepta los valores `"admin"` u `"operador"`. El rol, `aprueba_obiras` y los accesos (`aluvional`, `partes_diarios`) los cambia solo un admin (trigger `prevent_self_role_escalation`).
 
 ---
 
@@ -300,7 +301,7 @@ Para respetar dependencias, cargar en este orden:
 
 ## Gestión industrial › TPS › Obiras
 
-> Procedimiento: PO-MS-0XX "Carga y gestión de Obiras". Migraciones: `supabase/migrations/20261113134146_obiras.sql`, `20261119200520_obiras_ishikawa.sql`, `20261207120000_obiras_fechas_repeticion.sql`, `20261207150000_obiras_aprobacion.sql`, `20261207180000_obiras_correos.sql`, `20261207200000_obiras_estados_tiempo.sql`, `20261207230000_obiras_contramedidas.sql`. Vista: `src/views/ObirasView.jsx`; formulario: `src/drawers/ObiraDrawer.jsx`; constantes y Excel: `src/obiras.js`; correos: `supabase/functions/send-notification-email/obiras.ts`.
+> Procedimiento: PO-MS-0XX "Carga y gestión de Obiras". Migraciones: `supabase/migrations/20261113134146_obiras.sql`, `20261119200520_obiras_ishikawa.sql`, `20261207120000_obiras_fechas_repeticion.sql`, `20261207150000_obiras_aprobacion.sql`, `20261207180000_obiras_correos.sql`, `20261207200000_obiras_estados_tiempo.sql`, `20261207230000_obiras_contramedidas.sql`, `20261209180000_obiras_permisos.sql`. Vista: `src/views/ObirasView.jsx`; formulario: `src/drawers/ObiraDrawer.jsx`; constantes y Excel: `src/obiras.js`; correos: `supabase/functions/send-notification-email/obiras.ts`.
 
 ```
 Obiras (id)
@@ -326,7 +327,7 @@ Registro de un problema (obira). El `id` es el número correlativo que se muestr
 | `fecha_ocurrencia` | date | NO | Fecha de ocurrencia del problema |
 | `responsable_id` | uuid | SÍ (FK) | Responsable del ítem (`profiles.id`). Recibe los avisos de rechazo de contramedidas y es quien las reprograma |
 | `responsable` | text | SÍ | Nombre visible del responsable del ítem: `guardar_obira` lo completa con el nombre del usuario; en obiras viejas sin usuario queda el texto que se cargó |
-| `aprobador_id` | uuid | SÍ (FK) | Responsable de aprobación (`profiles.id`). Obligatorio al crear; después solo lo cambia un admin |
+| `aprobador_id` | uuid | SÍ (FK) | Responsable de aprobación (`profiles.id`): un usuario con `profiles.aprueba_obiras` (se valida al crear la obira y al cambiarlo). Obligatorio al crear; después solo lo cambia un admin |
 | `titulo` | text | NO | Título del problema |
 | `detalle` | text | SÍ | Detalle |
 | `etapa_constructiva` | text | NO | Etapa constructiva (texto libre, ej. `"E10_TERRAP_A"`) |
@@ -342,13 +343,13 @@ Registro de un problema (obira). El `id` es el número correlativo que se muestr
 | `ishikawa_medio_ambiente` | text | SÍ | Ishikawa: medio ambiente |
 | `ishikawa_medicion` | text | SÍ | Ishikawa: medición |
 | `created_at`, `updated_at` | timestamptz | NO | Alta y última modificación |
-| `created_by` | uuid | SÍ (FK) | Usuario que la cargó (`auth.users.id`, default `auth.uid()`) |
+| `created_by` | uuid | SÍ (FK) | Usuario que la cargó (`auth.users.id`, default `auth.uid()`). Con los admins, es quien puede modificarla (ver Permisos) |
 
 #### Flujo de estado
 - Una obira nueva queda **En aprobación**. Solo su aprobador la aprueba (pasa a **Sin iniciar**) o la rechaza con motivo (**Rechazada**); una rechazada se corrige y se reenvía (`p_obira.reenviar`).
 - Hasta que se aprueba solo se completan las etapas 1 a 3: el análisis (Ishikawa), la causa raíz y las acciones (etapas 4 a 7) quedan bloqueados.
 - Una obira aprobada se actualiza sola: **Sin iniciar → En proceso** cuando se carga análisis (Ishikawa o causa raíz) o una acción; **Finalizada → En proceso** cuando se carga una repetición nueva. En proceso no vuelve a Sin iniciar.
-- **Finalizada** la decide el usuario (desde Sin iniciar o En proceso) y la puede reabrir.
+- **Finalizada** la decide quien cargó la obira o un admin (desde Sin iniciar o En proceso), y la pueden reabrir.
 
 ### `ObirasRepeticiones`
 Fechas en las que se repitió el problema. La fecha no puede ser anterior a la de ocurrencia ni futura (hora de Argentina). Puede ser del mismo día de la ocurrencia si pasó después de la carga de la obira: se registra una vez guardada la obira (no en el guardado que la crea) y solo si la obira se cargó ese día o antes (`Obiras.created_at`). Lo controlan constraint triggers diferidos (`validar_fechas_repeticiones`) en `Obiras` y `ObirasRepeticiones`, que `guardar_obira` fuerza al final.
@@ -433,19 +434,26 @@ Catálogo de ubicaciones que mantiene un admin (Configuración). Nombre único.
 ### Funciones
 Las escrituras de obiras, repeticiones, acciones, historial y evidencia pasan solo por estas funciones (`security definer`), que aplican las reglas del procedimiento.
 
-- **`guardar_obira(p_obira jsonb, p_repeticiones jsonb, p_acciones jsonb) → bigint`**: crea (sin `id`) o actualiza la obira y reemplaza sus repeticiones en una sola transacción; sincroniza las acciones con upsert (conserva los `id` y las marcas de aviso). Aplica el flujo de estado y además, en las contramedidas:
+- **`guardar_obira(p_obira jsonb, p_repeticiones jsonb, p_acciones jsonb) → bigint`**: crea (sin `id`) o actualiza la obira y reemplaza sus repeticiones en una sola transacción; sincroniza las acciones con upsert (conserva los `id` y las marcas de aviso). Aplica los permisos (ver abajo) y el flujo de estado. Cuando la guarda el responsable del ítem (sin ser quien la cargó ni admin), los datos de las etapas 1 a 3 y las repeticiones quedan como estaban. En las contramedidas, además:
   - una que no fue aceptada no puede tener un status distinto de Pendiente;
-  - cambiar la fecha de una que ya tenía fecha lo hace solo el responsable del ítem o un admin, con `motivo_reprogramacion` (queda en el historial);
+  - cambiar la fecha de una que ya tenía fecha lo hace solo el responsable del ítem, quien cargó la obira o un admin, con `motivo_reprogramacion` (queda en el historial);
   - cambiar el responsable o mandar `reenviar` en una rechazada la deja otra vez Pendiente y genera un aviso nuevo;
   - no se puede quitar una con evidencia.
 - **`resolver_aprobacion_obira(p_id bigint, p_aprobar boolean, p_motivo text default null) → text`**: el aprobador aprueba o rechaza (con motivo) una obira En aprobación.
 - **`responder_contramedida(p_accion_id uuid, p_aceptar boolean, p_motivo text default null) → text`**: la persona asignada acepta o rechaza (con motivo) una contramedida Pendiente.
+- **`cambiar_status_contramedida(p_accion_id uuid, p_status text) → text`**: la persona asignada cambia el status de su contramedida definitiva, una vez aceptada (valores de `STATUS_DEFINITIVA` en `src/obiras.js`). Es lo único que puede cambiar quien no puede editar la obira.
 - **`agregar_evidencia_contramedida(p_accion_id uuid, p_path text, p_nombre text, p_tamano bigint, p_tipo text) → uuid`** y **`eliminar_evidencia_contramedida(p_id uuid) → text`** (devuelve el path para borrar el archivo): registran y borran evidencia. Primero se sube el archivo al bucket y después se registra.
 - **`obira_puede_gestionar_evidencia(uuid)`**, **`obira_evidencia_subida_permitida(text)`**, **`obira_evidencia_sin_registro(text)`**: ayudas de las políticas del bucket.
 - **`obira_notificaciones_pendientes(p_obira_id bigint) → jsonb`** (solo `service_role`): reclama los avisos pendientes de una obira (`eventos` de aprobación y de aprobador asignado, `acciones` asignadas o reprogramadas, `rechazos` de contramedidas). La usa la Edge Function `send-notification-email` (action `notificar_obira`), que libera lo reclamado si el envío falla.
 
 ### Permisos (RLS)
 - Usuarios autenticados: ven obiras, repeticiones, acciones, historiales y evidencia; crean y editan solo con `guardar_obira` y las funciones de arriba.
+- Quién hace qué (lo aplican esas funciones):
+  - **Cargar** una obira: cualquier usuario.
+  - **Aprobarla o rechazarla**: solo su responsable de aprobación (`aprobador_id`), que se elige entre los usuarios con `profiles.aprueba_obiras` (gerentes y supervisores).
+  - **Modificarla**: quien la cargó (`created_by`) o un admin, todo. Con la obira aprobada, el responsable del ítem completa las etapas 4 a 7 (Ishikawa, causa raíz, acciones y contramedidas) y reprograma contramedidas; no cambia las etapas 1 a 3 ni las repeticiones, y no la finaliza ni la reabre. El responsable de aprobación lo cambia solo un admin.
+  - **Contramedida definitiva**: la persona asignada la acepta o la rechaza, sube la evidencia y, una vez aceptada, cambia su status (`cambiar_status_contramedida`).
+  - El resto solo la ve.
 - Bucket `obiras-archivos`: suben archivos la persona asignada a la contramedida, el responsable del ítem y los admins (solo en `{obira_id}/{accion_id}/...` de una contramedida definitiva). Se puede borrar un archivo cuando ya no tiene registro en `ObirasArchivos`.
 - Solo admins: eliminar obiras (la app borra después sus archivos del bucket) y administrar `ObirasUbicaciones` (todos pueden leerlas).
 - `NotificacionesConfig` tipo `obira_aprobacion`: quienes reciben copia del aviso de obira para aprobar (además del aprobador).

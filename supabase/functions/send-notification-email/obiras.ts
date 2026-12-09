@@ -128,15 +128,21 @@ export function correoAprobadorAsignado({ obira, nombre, autor, cuando, link }) 
   };
 }
 
-/** Obira aprobada o rechazada. */
-export function correoResolucion({ obira, nombre, aprobada, quien, cuando, motivo, link }) {
+/**
+ * Obira aprobada o rechazada.
+ * corrige: si quien recibe el correo no puede corregir la obira rechazada (solo quien la cargó o
+ * un admin), quién la corrige: su nombre, o "" si no se sabe.
+ */
+export function correoResolucion({ obira, nombre, aprobada, quien, cuando, motivo, corrige = null, link }) {
   const id = obira.id;
   let body = meta(`${aprobada ? "Aprobada" : "Rechazada"}${quien ? ` por <b>${esc(quien)}</b>` : ""} · ${esc(fechaHora(cuando))}`);
   body += resumenObira(obira);
   if (!aprobada && motivo) body += sectionTitle("Motivo del rechazo") + cita(motivo, true);
   body += aprobada
     ? parrafo("Ya se pueden completar las etapas 4 a 7: el análisis Ishikawa, la causa raíz, la gestión de anormalidades y las contramedidas definitivas.")
-    : parrafo("Corregí lo que haga falta y reenviala a aprobación desde la app.");
+    : corrige === null ? parrafo("Corregí lo que haga falta y reenviala a aprobación desde la app.")
+      : corrige ? parrafo(`La corrige y la reenvía a aprobación <b>${esc(corrige)}</b>, que la cargó.`)
+        : parrafo("La corrige y la reenvía a aprobación quien la cargó.");
   return {
     subject: `Obira #${id} ${aprobada ? "aprobada" : "rechazada"} — ${corto(obira.titulo)}`,
     html: layout({ tag: TAG, nombre, heading: `La obira #${id} fue ${aprobada ? "aprobada" : "rechazada"}`, body, link }),
@@ -291,7 +297,7 @@ export async function notificarObira({ db, obiraId, callerId, enviar, appUrl, pa
     const [{ data: obira, error: e1 }, { data: historial, error: e2 }] = await Promise.all([
       db.from("Obiras")
         .select("id, titulo, detalle, sector, ubicacion, fecha_ocurrencia, etapa_constructiva, cantidad, unidad, estado, " +
-          "accion_inmediata, causa_raiz, responsable, responsable_id, aprobador_id")
+          "accion_inmediata, causa_raiz, responsable, responsable_id, aprobador_id, created_by")
         .eq("id", obiraId).maybeSingle(),
       // Solo los eventos del flujo de aprobación: finalizada / reabierta no mandan correo.
       db.from("ObirasAprobaciones").select("id, evento, motivo, usuario_id, created_at")
@@ -326,7 +332,7 @@ export async function notificarObira({ db, obiraId, callerId, enviar, appUrl, pa
     const rechazosAvisar = rechazos.filter((r) => obira.responsable_id && r.usuario_id !== obira.responsable_id);
 
     gente = await usuarios(db, [
-      obira.aprobador_id, obira.responsable_id, ev?.usuario_id, envio?.usuario_id, asignacion?.usuario_id, ...copias,
+      obira.aprobador_id, obira.responsable_id, obira.created_by, ev?.usuario_id, envio?.usuario_id, asignacion?.usuario_id, ...copias,
       ...accionesAvisar.map((a) => a.responsable_id), ...rechazosAvisar.map((r) => r.usuario_id),
     ]);
     const nombre = (id) => gente.get(id)?.nombre || "";
@@ -347,9 +353,11 @@ export async function notificarObira({ db, obiraId, callerId, enviar, appUrl, pa
       trabajos.push({
         tipo: ev.evento,
         destinatarios: unicos([obira.responsable_id, envio?.usuario_id]).filter((id) => id !== ev.usuario_id),
+        // Una rechazada la corrigen quien la cargó o un admin (quien la envió lo es).
         correo: (u) => correoResolucion({
           obira, nombre: u.nombre || "equipo", aprobada: ev.evento === "aprobada",
           quien: nombre(ev.usuario_id), cuando: ev.created_at, motivo: ev.motivo, link,
+          corrige: u.id === obira.created_by || u.id === envio?.usuario_id ? null : nombre(obira.created_by),
         }),
         liberar: () => liberarEventos([ev.id]),
       });

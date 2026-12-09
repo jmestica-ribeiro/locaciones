@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { Icon, clsx } from '../components.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useToast } from '../ui/toastContext.js';
-import { getUsuariosNotificables, crearUsuario, cambiarPasswordUsuario, cambiarRolUsuario } from '../supabase.js';
+import { getUsuariosNotificables, crearUsuario, cambiarPasswordUsuario, cambiarRolUsuario, cambiarApruebaObiras } from '../supabase.js';
 
 const ROLES = [
   { id: "operador", label: "Operador" },
@@ -144,6 +144,7 @@ export function UsuariosCard({ onChanged }) {
   const toast = useToast();
   const [modal, setModal] = useState(null); // { tipo: "nuevo" } | { tipo: "pw", usuario }
   const [savingRol, setSavingRol] = useState(null);
+  const [savingAprueba, setSavingAprueba] = useState(null);
 
   const load = useCallback(async () => {
     try { setUsuarios(await getUsuariosNotificables() || []); setError(null); }
@@ -167,6 +168,20 @@ export function UsuariosCard({ onChanged }) {
     } finally { setSavingRol(null); }
   };
 
+  // Gerentes y supervisores que se pueden elegir como responsable de aprobación de una obira.
+  const cambiarAprueba = async (u, aprueba) => {
+    setSavingAprueba(u.id);
+    setUsuarios((prev) => prev.map((x) => x.id === u.id ? { ...x, aprueba_obiras: aprueba } : x));
+    try {
+      await cambiarApruebaObiras(u.id, aprueba);
+      flash(aprueba ? `${u.nombre || u.email} ya puede aprobar obiras` : `${u.nombre || u.email} ya no se puede elegir para aprobar obiras`);
+      onChanged?.();
+    } catch (e) {
+      setUsuarios((prev) => prev.map((x) => x.id === u.id ? { ...x, aprueba_obiras: u.aprueba_obiras } : x));
+      toast.error("No se pudo cambiar el permiso", { description: e.message });
+    } finally { setSavingAprueba(null); }
+  };
+
   const ordenados = [...usuarios].sort((a, b) => (a.nombre || a.email || "").localeCompare(b.nombre || b.email || "", "es"));
 
   return (
@@ -175,7 +190,7 @@ export function UsuariosCard({ onChanged }) {
         <div className="ch-icon"><Icon name="users" size={20} /></div>
         <div>
           <h2>Usuarios</h2>
-          <div className="ch-sub">Alta de usuarios, roles y contraseñas</div>
+          <div className="ch-sub">Alta de usuarios, roles, aprobadores de obiras y contraseñas</div>
         </div>
         <div className="ch-right">
           <button className="btn btn-gold btn-sm" onClick={() => setModal({ tipo: "nuevo" })}>
@@ -194,11 +209,15 @@ export function UsuariosCard({ onChanged }) {
         <div className="table-scroll">
           <table className="tbl tbl-cards">
             <thead>
-              <tr><th>Usuario</th><th>Rol</th><th className="text-right">Contraseña</th></tr>
+              <tr>
+                <th>Usuario</th><th>Rol</th>
+                <th className="text-center" title="Gerentes y supervisores: se pueden elegir como responsable de aprobación de una obira">Aprueba obiras</th>
+                <th className="text-right">Contraseña</th>
+              </tr>
             </thead>
             <tbody>
               {ordenados.length === 0 && (
-                <tr><td colSpan={3} className="state-empty">No hay usuarios.</td></tr>
+                <tr><td colSpan={4} className="state-empty">No hay usuarios.</td></tr>
               )}
               {ordenados.map((u) => {
                 const yo = u.id === myId;
@@ -213,6 +232,13 @@ export function UsuariosCard({ onChanged }) {
                         <RolToggle value={u.rol} disabled={yo || savingRol === u.id} onChange={(r) => cambiarRol(u, r)} />
                         {yo && <div className="hint">No podés quitarte el rol a vos mismo</div>}
                       </div>
+                    </td>
+                    <td className="text-center" data-label="Aprueba obiras">
+                      <label className="check-tap">
+                        <input type="checkbox" checked={!!u.aprueba_obiras} disabled={savingAprueba === u.id}
+                          onChange={(e) => cambiarAprueba(u, e.target.checked)}
+                          aria-label={`${u.nombre || u.email} aprueba obiras`} />
+                      </label>
                     </td>
                     <td className="text-right td-actions">
                       <button className="btn btn-cream btn-sm" onClick={() => setModal({ tipo: "pw", usuario: u })}

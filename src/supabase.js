@@ -444,6 +444,11 @@ export async function cambiarRolUsuario(userId, rol) {
   return updateProfile(userId, { rol });
 }
 
+/** Solo admins (lo exige la base): gerente o supervisor que se puede elegir para aprobar obiras. */
+export async function cambiarApruebaObiras(userId, aprueba) {
+  return updateProfile(userId, { aprueba_obiras: !!aprueba });
+}
+
 // ── Configuración de destinatarios de notificaciones (admin) ───────────────
 export async function getUsuariosNotificables() {
   const { data, error } = await supabase.rpc("get_usuarios_notificables");
@@ -591,6 +596,13 @@ export async function responderContramedida(accionId, aceptar, motivo = null) {
   return data;
 }
 
+/** Solo la persona asignada, con la contramedida ya aceptada (lo exige la base). Devuelve el status. */
+export async function cambiarStatusContramedida(accionId, status) {
+  const { data, error } = await supabase.rpc("cambiar_status_contramedida", { p_accion_id: accionId, p_status: status });
+  if (error) throw error;
+  return data;
+}
+
 // Evidencia de las contramedidas: bucket privado "obiras-archivos", path {obira}/{contramedida}/{archivo}.
 // Adjuntan y borran la persona asignada, el responsable del ítem y los admins (lo exige la base).
 const BUCKET_OBIRAS = "obiras-archivos";
@@ -654,9 +666,9 @@ export async function borrarArchivosObira(paths) {
  */
 export const notificarObira = (id) => notifFn({ action: "notificar_obira", obira_id: id });
 
-/** Usuarios de la app (responsables y aprobadores de obiras). */
+/** Usuarios de la app (responsables de obiras). aprueba_obiras: se pueden elegir como aprobadores. */
 export async function getUsuariosApp() {
-  const { data, error } = await supabase.from("profiles").select("id, nombre").order("nombre");
+  const { data, error } = await supabase.from("profiles").select("id, nombre, aprueba_obiras").order("nombre");
   if (error) throw error;
   return data;
 }
