@@ -370,7 +370,7 @@ Historial de estado de cada obira y bandeja de salida de sus correos.
 |---|---|---|---|
 | `id` | uuid | NO (PK) | |
 | `obira_id` | bigint | NO (FK) | `Obiras.id` |
-| `evento` | text | NO | `"enviada"`, `"aprobada"`, `"rechazada"`, `"reenviada"`, `"finalizada"` o `"reabierta"` (check) |
+| `evento` | text | NO | `"enviada"`, `"aprobada"`, `"rechazada"`, `"reenviada"`, `"finalizada"`, `"reabierta"` o `"aprobador_asignado"` (check). `aprobador_asignado` lo registra el trigger `Obiras_aprobador_asignado` cuando cambia `Obiras.aprobador_id` a un usuario en una obira que ya existía: el correo le llega al aprobador vigente |
 | `motivo` | text | SÍ | Motivo del rechazo |
 | `usuario_id` | uuid | SÍ (FK) | Quién (`profiles.id`, default `auth.uid()`) |
 | `created_at` | timestamptz | NO | Cuándo |
@@ -442,7 +442,7 @@ Las escrituras de obiras, repeticiones, acciones, historial y evidencia pasan so
 - **`responder_contramedida(p_accion_id uuid, p_aceptar boolean, p_motivo text default null) → text`**: la persona asignada acepta o rechaza (con motivo) una contramedida Pendiente.
 - **`agregar_evidencia_contramedida(p_accion_id uuid, p_path text, p_nombre text, p_tamano bigint, p_tipo text) → uuid`** y **`eliminar_evidencia_contramedida(p_id uuid) → text`** (devuelve el path para borrar el archivo): registran y borran evidencia. Primero se sube el archivo al bucket y después se registra.
 - **`obira_puede_gestionar_evidencia(uuid)`**, **`obira_evidencia_subida_permitida(text)`**, **`obira_evidencia_sin_registro(text)`**: ayudas de las políticas del bucket.
-- **`obira_notificaciones_pendientes(p_obira_id bigint) → jsonb`** (solo `service_role`): reclama los avisos pendientes de una obira (`eventos` de aprobación, `acciones` asignadas o reprogramadas, `rechazos` de contramedidas). La usa la Edge Function `send-notification-email` (action `notificar_obira`), que libera lo reclamado si el envío falla.
+- **`obira_notificaciones_pendientes(p_obira_id bigint) → jsonb`** (solo `service_role`): reclama los avisos pendientes de una obira (`eventos` de aprobación y de aprobador asignado, `acciones` asignadas o reprogramadas, `rechazos` de contramedidas). La usa la Edge Function `send-notification-email` (action `notificar_obira`), que libera lo reclamado si el envío falla.
 
 ### Permisos (RLS)
 - Usuarios autenticados: ven obiras, repeticiones, acciones, historiales y evidencia; crean y editan solo con `guardar_obira` y las funciones de arriba.

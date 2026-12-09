@@ -24,7 +24,7 @@ export const ESTADO_PILL = {
 
 /**
  * Último evento del historial de una obira (enviada, aprobada, rechazada, reenviada,
- * finalizada, reabierta).
+ * finalizada, reabierta, aprobador_asignado).
  */
 export function ultimoEvento(obira, ...eventos) {
   return (obira?.aprobaciones || [])

@@ -191,13 +191,22 @@ export function ObirasView() {
     finally { setExportando(false); }
   };
 
-  // Correos de la obira (pedido de aprobación, resultado y acciones asignadas). No frena el
-  // guardado: si un correo no sale, queda pendiente y se reintenta en el próximo guardado.
+  // Correos de la obira (pedido de aprobación, aprobador asignado, resultado y acciones
+  // asignadas). No frena el guardado: si un correo no sale, queda pendiente y se reintenta
+  // en el próximo guardado. Avisa a quién le llegó, o a quién no se le pudo avisar.
   const avisarPorCorreo = (id) => {
+    const enLista = (xs) => (xs.length > 1 ? `${xs.slice(0, -1).join(", ")} y ${xs[xs.length - 1]}` : xs[0]);
     notificarObira(id)
       .then((r) => {
         const n = r?.fallidos?.length || 0;
+        const sinCorreo = r?.sinCorreo || [];
+        const avisados = r?.avisados || [];
+        // Un solo mensaje (setToast muestra el último): primero los problemas.
         if (n) setToast(`No se pudo mandar ${n === 1 ? "un correo" : `${n} correos`} de la obira #${id}: se reintenta al volver a guardarla`);
+        else if (sinCorreo.length) {
+          setToast(`No se pudo avisar por correo a ${enLista(sinCorreo)}: no ${sinCorreo.length === 1 ? "tiene" : "tienen"} correo cargado` +
+            (avisados.length ? `. Se avisó a ${enLista(avisados)}` : ""));
+        } else if (avisados.length) setToast(`Obira #${id}: se avisó por correo a ${enLista(avisados)}`);
       })
       .catch((e) => setToast(`No se pudo mandar el correo de la obira #${id}: ${e.message || e}`));
   };

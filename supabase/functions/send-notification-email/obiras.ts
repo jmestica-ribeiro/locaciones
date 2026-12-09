@@ -6,6 +6,10 @@
 //   · enviada / reenviada → al responsable de aprobación, con copia a quienes estén
 //     en NotificacionesConfig con tipo "obira_aprobacion".
 //   · aprobada / rechazada → al responsable del ítem y a quien la envió.
+//   · aprobador_asignado (un admin cambió o puso el responsable de aprobación de una obira
+//     que ya existía) → al aprobador vigente. Si está En aprobación es el pedido de
+//     aprobación; si no, un aviso de que figura como su responsable. Si en el mismo
+//     guardado se reenvió, alcanza con el correo de reenviada.
 //   · contramedida definitiva asignada o con fecha nueva → a su responsable (un correo
 //     por persona con todas sus novedades), que la tiene que aceptar o rechazar. Las ya
 //     implementadas no se avisan. Si se reprogramó, va el motivo.
@@ -23,6 +27,7 @@ const PAUSA_MS = 600; // Resend acepta pocos envíos por segundo
 export const linkObira = (appUrl, id) => `${appUrl}/gestion-industrial/tps/obiras?obira=${encodeURIComponent(id)}`;
 
 const FLUJO = ["enviada", "reenviada", "aprobada", "rechazada"];
+const ASIGNACION = "aprobador_asignado";
 const esEnvio = (evento) => evento === "enviada" || evento === "reenviada";
 const implementada = (status) => /implementada/i.test(String(status || ""));
 const unicos = (ids) => [...new Set(ids.filter(Boolean))];
@@ -73,14 +78,19 @@ function resumenObira(o) {
 
 // ── Correos ─────────────────────────────────────────────────────────────────
 
-/** Obira enviada (o reenviada) a aprobación. paraAprobador: false = copia. */
-export function correoParaAprobar({ obira, nombre, paraAprobador, reenviada, autor, cuando, aprobador, motivoRechazo, link }) {
+/**
+ * Obira enviada (o reenviada) a aprobación. paraAprobador: false = copia.
+ * asignada: el aprobador se lo asignaron después, con la obira ya En aprobación.
+ */
+export function correoParaAprobar({ obira, nombre, paraAprobador, reenviada, asignada, autor, cuando, aprobador, motivoRechazo, link }) {
   const id = obira.id;
   const heading = !paraAprobador
     ? `La obira #${id} espera la aprobación de ${aprobador || "su responsable"}`
-    : reenviada ? `Te reenviaron la obira #${id} corregida para que la apruebes` : `Tenés la obira #${id} para aprobar`;
+    : asignada ? `Te asignaron la obira #${id} para que la apruebes`
+      : reenviada ? `Te reenviaron la obira #${id} corregida para que la apruebes` : `Tenés la obira #${id} para aprobar`;
 
-  let body = autor ? meta(`${reenviada ? "Reenviada" : "Enviada"} por <b>${esc(autor)}</b> · ${esc(fechaHora(cuando))}`) : "";
+  const accion = asignada ? "Asignada" : reenviada ? "Reenviada" : "Enviada";
+  let body = autor ? meta(`${accion} por <b>${esc(autor)}</b> · ${esc(fechaHora(cuando))}`) : "";
   body += resumenObira(obira);
   if (obira.responsable) body += parrafo(`Responsable del ítem: <b>${esc(obira.responsable)}</b>`);
   if (reenviada && motivoRechazo) body += sectionTitle("Motivo del rechazo anterior") + cita(motivoRechazo, true);
@@ -94,6 +104,28 @@ export function correoParaAprobar({ obira, nombre, paraAprobador, reenviada, aut
     ? `Obira #${id} ${reenviada ? "corregida, " : ""}para aprobar — ${corto(obira.titulo)}`
     : `Obira #${id} en aprobación — ${corto(obira.titulo)}`;
   return { subject, html: layout({ tag: TAG, nombre, heading, body, link }) };
+}
+
+/**
+ * Le asignaron el responsable de aprobación a una obira que ya existía. En aprobación es
+ * el pedido de aprobación; si está rechazada o ya aprobada, un aviso sin nada que hacer.
+ */
+export function correoAprobadorAsignado({ obira, nombre, autor, cuando, link }) {
+  if (obira.estado === "En aprobación") {
+    return correoParaAprobar({ obira, nombre, paraAprobador: true, asignada: true, autor, cuando, link });
+  }
+  const id = obira.id;
+  let body = autor ? meta(`Asignada por <b>${esc(autor)}</b> · ${esc(fechaHora(cuando))}`) : "";
+  body += resumenObira(obira);
+  if (obira.responsable) body += parrafo(`Responsable del ítem: <b>${esc(obira.responsable)}</b>`);
+  body += obira.estado === "Rechazada"
+    ? parrafo("La obira está <b>rechazada</b>: cuando la corrijan y la reenvíen a aprobación, te llega para que la apruebes.")
+    : parrafo(`La obira ya está aprobada (estado: <b>${esc(obira.estado)}</b>), así que no tenés nada para aprobar: ` +
+      "figurás como su responsable de aprobación.");
+  return {
+    subject: `Obira #${id}: sos responsable de aprobación — ${corto(obira.titulo)}`,
+    html: layout({ tag: TAG, nombre, heading: `Te asignaron como responsable de aprobación de la obira #${id}`, body, link }),
+  };
 }
 
 /** Obira aprobada o rechazada. */
@@ -223,7 +255,7 @@ async function usuarios(db, ids) {
 /**
  * Manda los avisos pendientes de una obira.
  * enviar(destinatarios, subject, htmlFor) es el de index.ts (Resend).
- * Devuelve { ok, enviados, fallidos, sinCorreo }.
+ * Devuelve { ok, enviados, avisados (nombres de quienes recibieron correo), fallidos, sinCorreo }.
  */
 export async function notificarObira({ db, obiraId, callerId, enviar, appUrl, pausa = PAUSA_MS }) {
   const { data: pend, error } = await db.rpc("obira_notificaciones_pendientes", { p_obira_id: obiraId });
@@ -231,7 +263,7 @@ export async function notificarObira({ db, obiraId, callerId, enviar, appUrl, pa
   const eventos = pend?.eventos || [];
   const acciones = pend?.acciones || [];
   const rechazos = pend?.rechazos || [];
-  const vacio = { ok: true, enviados: 0, fallidos: [], sinCorreo: [] };
+  const vacio = { ok: true, enviados: 0, avisados: [], fallidos: [], sinCorreo: [] };
   if (!eventos.length && !acciones.length && !rechazos.length) return vacio;
 
   const liberarEventos = async (ids) => {
@@ -281,6 +313,10 @@ export async function notificarObira({ db, obiraId, callerId, enviar, appUrl, pa
       if (e3) throw e3;
       copias = (cfg || []).map((c) => c.destinatario_id);
     }
+    // Aprobador asignado: si se cambió varias veces sin avisar, se le avisa al vigente.
+    const asignacion = pideAprobacion || !obira.aprobador_id
+      ? null
+      : eventos.filter((e) => e.evento === ASIGNACION).at(-1) || null;
     const anteriores = ev ? historial.slice(1) : []; // ev es el último del historial (orden descendente)
     const envio = resuelta ? anteriores.find((h) => esEnvio(h.evento)) : null;
     const rechazo = ev?.evento === "reenviada" ? anteriores.find((h) => h.evento === "rechazada") : null;
@@ -290,7 +326,7 @@ export async function notificarObira({ db, obiraId, callerId, enviar, appUrl, pa
     const rechazosAvisar = rechazos.filter((r) => obira.responsable_id && r.usuario_id !== obira.responsable_id);
 
     gente = await usuarios(db, [
-      obira.aprobador_id, obira.responsable_id, ev?.usuario_id, envio?.usuario_id, ...copias,
+      obira.aprobador_id, obira.responsable_id, ev?.usuario_id, envio?.usuario_id, asignacion?.usuario_id, ...copias,
       ...accionesAvisar.map((a) => a.responsable_id), ...rechazosAvisar.map((r) => r.usuario_id),
     ]);
     const nombre = (id) => gente.get(id)?.nombre || "";
@@ -316,6 +352,17 @@ export async function notificarObira({ db, obiraId, callerId, enviar, appUrl, pa
           quien: nombre(ev.usuario_id), cuando: ev.created_at, motivo: ev.motivo, link,
         }),
         liberar: () => liberarEventos([ev.id]),
+      });
+    }
+
+    if (asignacion) {
+      trabajos.push({
+        tipo: ASIGNACION,
+        destinatarios: [obira.aprobador_id].filter((id) => id !== asignacion.usuario_id),
+        correo: (u) => correoAprobadorAsignado({
+          obira, nombre: u.nombre || "equipo", autor: nombre(asignacion.usuario_id), cuando: asignacion.created_at, link,
+        }),
+        liberar: () => liberarEventos([asignacion.id]),
       });
     }
 
@@ -358,7 +405,7 @@ export async function notificarObira({ db, obiraId, callerId, enviar, appUrl, pa
 
   // ── Envío: uno por vez, para no pasar el límite de Resend ──
   let enviados = 0, primero = true;
-  const fallidos = [], sinCorreo = [];
+  const fallidos = [], sinCorreo = [], avisados = [];
   for (const t of trabajos) {
     const dest = t.destinatarios.map((id) => gente.get(id)).filter(Boolean);
     sinCorreo.push(...dest.filter((u) => !u.email).map((u) => u.nombre || u.id));
@@ -374,11 +421,11 @@ export async function notificarObira({ db, obiraId, callerId, enviar, appUrl, pa
       } catch (e) {
         r = { email: u.email, ok: false, error: String(e?.message || e) };
       }
-      if (r.ok) ok++;
+      if (r.ok) { ok++; avisados.push(u.nombre || u.email); }
       else fallidos.push({ ...r, aviso: t.tipo });
     }
     enviados += ok;
     if (!ok && dest.some((u) => u.email)) await t.liberar();
   }
-  return { ok: fallidos.length === 0, enviados, fallidos, sinCorreo };
+  return { ok: fallidos.length === 0, enviados, avisados: unicos(avisados), fallidos, sinCorreo: unicos(sinCorreo) };
 }

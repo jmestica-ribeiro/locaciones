@@ -645,11 +645,12 @@ export async function borrarArchivosObira(paths) {
 
 /**
  * Manda por correo lo pendiente de avisar de la obira: pedido de aprobación (al aprobador y a la
- * lista "obira_aprobacion" de Configuración), aprobación o rechazo (al responsable del ítem),
- * contramedidas definitivas asignadas o con fecha nueva (a su responsable) y contramedidas
- * rechazadas (al responsable del ítem). Lo ya avisado no se repite;
+ * lista "obira_aprobacion" de Configuración), aprobador asignado a una obira que ya existía
+ * (al nuevo aprobador), aprobación o rechazo (al responsable del ítem), contramedidas
+ * definitivas asignadas o con fecha nueva (a su responsable) y contramedidas rechazadas
+ * (al responsable del ítem). Lo ya avisado no se repite;
  * si un correo no sale, queda pendiente para el próximo guardado.
- * Devuelve { ok, enviados, fallidos: [{ email, error }], sinCorreo }.
+ * Devuelve { ok, enviados, avisados: [nombre], fallidos: [{ email, error }], sinCorreo: [nombre] }.
  */
 export const notificarObira = (id) => notifFn({ action: "notificar_obira", obira_id: id });
 
