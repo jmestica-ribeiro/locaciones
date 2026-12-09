@@ -101,15 +101,42 @@ export function sumarDias(iso, n) {
   return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
 }
 
+/** Fecha ("2026-12-09") y hora ("09:04") de Argentina de un timestamp; null si no hay. */
+export function fechaHoraAR(ts) {
+  if (!ts) return null;
+  const d = new Date(ts);
+  if (Number.isNaN(d.getTime())) return null;
+  const tz = { timeZone: "America/Argentina/Buenos_Aires" };
+  return {
+    fecha: d.toLocaleDateString("en-CA", tz),
+    hora: d.toLocaleTimeString("es-AR", { ...tz, hour: "2-digit", minute: "2-digit", hour12: false }),
+  };
+}
+
 /**
- * Una repetición tiene que ser posterior a la fecha de ocurrencia y no puede ser
- * futura (PO-MS-0XX, 5.3). La base controla lo mismo. Devuelve el error o null.
+ * Una repetición no puede ser anterior a la fecha de ocurrencia ni futura (PO-MS-0XX, 5.3).
+ * Puede ser del mismo día de la ocurrencia si pasó después de la carga de la obira: por eso
+ * se registra una vez guardada la obira, y solo si la obira se cargó ese día (o antes).
+ * carga: { fecha, hora } de la carga de la obira (fechaHoraAR); null si todavía no se guardó.
+ * La base controla lo mismo (validar_fechas_repeticiones). Devuelve el error o null.
  */
-export function errorFechaRepeticion(fecha, ocurrencia, hoy = hoyISO()) {
+export function errorFechaRepeticion(fecha, ocurrencia, hoy = hoyISO(), carga = null) {
   if (!fecha) return null;
-  if (ocurrencia && fecha <= ocurrencia) return `Tiene que ser posterior a la fecha de ocurrencia (${fmtFecha(ocurrencia)})`;
+  if (ocurrencia && fecha < ocurrencia) return `No puede ser anterior a la fecha de ocurrencia (${fmtFecha(ocurrencia)})`;
+  if (ocurrencia && fecha === ocurrencia) {
+    if (!carga) return "Una repetición del mismo día de la ocurrencia se carga después de guardar la obira";
+    if (carga.fecha > ocurrencia) {
+      return `Tiene que ser posterior a la fecha de ocurrencia (${fmtFecha(ocurrencia)}): la obira se cargó el ${fmtFecha(carga.fecha)}`;
+    }
+  }
   if (fecha > hoy) return "No puede ser una fecha futura";
   return null;
+}
+
+/** Primera fecha posible para una repetición (ver errorFechaRepeticion); "" sin ocurrencia. */
+export function primeraFechaRepeticion(ocurrencia, carga = null) {
+  if (!ocurrencia) return "";
+  return carga && carga.fecha <= ocurrencia ? ocurrencia : sumarDias(ocurrencia, 1);
 }
 
 /* ── Tiempos ───────────────────────────────────────────────────────────── */

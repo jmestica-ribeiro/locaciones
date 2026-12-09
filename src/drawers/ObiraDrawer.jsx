@@ -6,7 +6,7 @@ import { EvidenciasContramedida } from './EvidenciasContramedida.jsx';
 // Los correos de aviso los manda ObirasView (notificarObira) cuando el drawer avisa que se guardó.
 import {
   SECTORES, UNIDADES, ESTADO_PILL, ACEPTACION_PILL, STATUS_ANORMALIDAD, STATUS_DEFINITIVA, ISHIKAWA, ETAPAS,
-  estaAprobada, ultimoEvento, progresoEtapas, errorFechaRepeticion, sumarDias, tiempoTotal,
+  estaAprobada, ultimoEvento, progresoEtapas, errorFechaRepeticion, primeraFechaRepeticion, fechaHoraAR, tiempoTotal,
   fmtTiempoTotal, fmtEnHoras, fmtFecha, fmtFechaHora, hoyISO, porOrden, porFecha,
 } from '../obiras.js';
 
@@ -413,23 +413,34 @@ export function ObiraDrawer({ obira, ubicaciones = [], responsables = [], usuari
   const total = tiempoTotal(form, reps);
   const contramedidasPendientes = defin.filter((a) => !/implementada/i.test(a.status || "")).length;
 
-  /* ── Repeticiones: fecha posterior a la ocurrencia y no futura ── */
+  /* ── Repeticiones: no anteriores a la ocurrencia ni futuras; del mismo día, después de la carga ── */
   const hoy = hoyISO();
   const ocurrencia = form.fecha_ocurrencia;
-  const primeraFechaRep = ocurrencia ? sumarDias(ocurrencia, 1) : "";
-  const errorRep = (r) => errorFechaRepeticion(r.fecha, ocurrencia, hoy);
+  const carga = esNueva ? null : fechaHoraAR(obira.created_at);
+  const primeraFechaRep = primeraFechaRepeticion(ocurrencia, carga);
+  const errorRep = (r) => errorFechaRepeticion(r.fecha, ocurrencia, hoy, carga);
   const repsFueraDeRango = reps.filter(errorRep).length;
   const sinFechaPosible = !ocurrencia
     ? "Primero indicá la fecha de ocurrencia del problema."
-    : primeraFechaRep > hoy
-      ? `Las repeticiones se pueden cargar a partir del ${fmtFecha(primeraFechaRep)}, el día siguiente a la ocurrencia.`
-      : null;
+    : primeraFechaRep <= hoy ? null
+      : esNueva && ocurrencia <= hoy
+        ? "Las repeticiones del mismo día de la ocurrencia se cargan después de guardar la obira."
+        : `Las repeticiones se pueden cargar a partir del ${fmtFecha(primeraFechaRep)}` +
+          `${primeraFechaRep !== ocurrencia ? ", el día siguiente a la ocurrencia" : ""}.`;
+  const reglaFechaRep = !ocurrencia ? null
+    : carga && carga.fecha <= ocurrencia
+      ? `La fecha de repetición no puede ser anterior a la fecha de ocurrencia (${fmtFecha(ocurrencia)}) ni futura. ` +
+        `Si es del mismo día, tiene que haber pasado después de la carga de la obira (${fmtFecha(carga.fecha)} ${carga.hora}).`
+      : esNueva
+        ? `La fecha de repetición no puede ser anterior a la fecha de ocurrencia (${fmtFecha(ocurrencia)}) ni futura. ` +
+          "Las del mismo día de la ocurrencia se cargan después de guardar la obira."
+        : `La fecha de repetición tiene que ser posterior a la fecha de ocurrencia (${fmtFecha(ocurrencia)}) y no puede ser futura.`;
 
   const colsRepeticion = [
     {
       key: "fecha", label: "Fecha de repetición", type: "date", required: true,
       min: primeraFechaRep || undefined, max: hoy,
-      validate: (v) => errorFechaRepeticion(v, ocurrencia, hoy),
+      validate: (v) => errorFechaRepeticion(v, ocurrencia, hoy, carga),
     },
     { key: "cantidad", label: "Tiempo de la repetición", type: "number", required: true },
     { key: "unidad", label: "Unidad", type: "select", options: UNIDADES, required: true, default: form.unidad },
@@ -952,12 +963,12 @@ export function ObiraDrawer({ obira, ubicaciones = [], responsables = [], usuari
               </span>
             </>}
             nota={[
-              ocurrencia && `La fecha de repetición tiene que ser posterior a la fecha de ocurrencia (${fmtFecha(ocurrencia)}) y no puede ser futura.`,
+              reglaFechaRep,
               finalizada && "Si cargás una repetición nueva, la obira vuelve a En proceso al guardar.",
             ].filter(Boolean).join(" ") || null}
             notaError={repsFueraDeRango > 0 && (
-              `${repsFueraDeRango === 1 ? "Hay 1 repetición" : `Hay ${repsFueraDeRango} repeticiones`} con la fecha fuera de rango: ` +
-              `tiene que ser posterior a la fecha de ocurrencia${ocurrencia ? ` (${fmtFecha(ocurrencia)})` : ""} y no futura. Corregila antes de guardar.`
+              `${repsFueraDeRango === 1 ? "Hay 1 repetición" : `Hay ${repsFueraDeRango} repeticiones`} con la fecha fuera de rango. ` +
+              `${reglaFechaRep || ""} Corregila antes de guardar.`
             )}
             addLabel="Agregar repetición"
             addDisabled={sinFechaPosible}

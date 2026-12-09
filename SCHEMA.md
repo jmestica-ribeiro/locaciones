@@ -351,7 +351,7 @@ Registro de un problema (obira). El `id` es el número correlativo que se muestr
 - **Finalizada** la decide el usuario (desde Sin iniciar o En proceso) y la puede reabrir.
 
 ### `ObirasRepeticiones`
-Fechas en las que se repitió el problema. La fecha tiene que ser posterior a la de ocurrencia y no futura (hora de Argentina): lo controlan constraint triggers diferidos (`validar_fechas_repeticiones`) en `Obiras` y `ObirasRepeticiones`, que `guardar_obira` fuerza al final.
+Fechas en las que se repitió el problema. La fecha no puede ser anterior a la de ocurrencia ni futura (hora de Argentina). Puede ser del mismo día de la ocurrencia si pasó después de la carga de la obira: se registra una vez guardada la obira (no en el guardado que la crea) y solo si la obira se cargó ese día o antes (`Obiras.created_at`). Lo controlan constraint triggers diferidos (`validar_fechas_repeticiones`) en `Obiras` y `ObirasRepeticiones`, que `guardar_obira` fuerza al final.
 
 | Columna | Tipo | Nulo | Descripción |
 |---|---|---|---|
