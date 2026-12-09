@@ -26,7 +26,9 @@ const RESEND_API_KEY = Deno.env.get("RESEND_API_KEY");
 const WEBHOOK_SECRET = Deno.env.get("WEBHOOK_SECRET");
 const FROM_EMAIL = Deno.env.get("NOTIF_FROM_EMAIL") || "onboarding@resend.dev";
 const FROM_NAME = Deno.env.get("NOTIF_FROM_NAME") || "RIBEIRO - LOCACIONES";
-const APP_URL = Deno.env.get("NOTIF_APP_URL") || "https://obras.ribeiro.ar";
+// Dirección de la app para los links de los correos (partes, NPT y obiras). Antes se leía
+// NOTIF_APP_URL, que llevaba a otra app (obras.ribeiro.ar): ya no se usa.
+const APP_URL = Deno.env.get("NOTIF_LOCACIONES_URL") || "https://locaciones.vercel.app";
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 
