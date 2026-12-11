@@ -380,7 +380,8 @@ export function ObiraDrawer({ obira, ubicaciones = [], responsables = [], usuari
   /*
    * Quién modifica qué (guardar_obira aplica lo mismo en la base):
    *  · quien la cargó o un admin, todo;
-   *  · el responsable del ítem, con la obira aprobada, las etapas 4 a 7 (y reprograma contramedidas);
+   *  · el responsable del ítem, con la obira aprobada, las repeticiones (etapa 2) y las etapas 4 a 7
+   *    (y reprograma contramedidas);
    *  · la persona asignada a una contramedida, la acepta o la rechaza, sube evidencia y, una vez
    *    aceptada, cambia su status;
    *  · el resto, solo mira.
@@ -388,6 +389,7 @@ export function ObiraDrawer({ obira, ubicaciones = [], responsables = [], usuari
   const esCreador = !esNueva && !!miId && obira.created_by === miId;
   const puedeTodo = esNueva || esCreador || !!isAdmin;
   const puedeAnalisis = puedeTodo || (soyRespItem && aprobada);
+  const puedeRepeticiones = puedeAnalisis;
   const puedeReprogramar = soyRespItem || esCreador || !!isAdmin;
   const creador = !esNueva && obira.created_by
     ? usuarios.find((u) => u.id === obira.created_by)?.nombre?.trim() || null : null;
@@ -493,8 +495,8 @@ export function ObiraDrawer({ obira, ubicaciones = [], responsables = [], usuari
       bodyRef.current?.scrollTo({ top: 0, behavior: "smooth" });
       return false;
     }
-    // Las repeticiones las modifica solo quien puede editar todo: al resto no se le traban.
-    if (puedeTodo && repsFueraDeRango) {
+    // A quien no puede modificar las repeticiones no se le traba el guardado por ellas.
+    if (puedeRepeticiones && repsFueraDeRango) {
       setErrorGuardar("Hay repeticiones con la fecha fuera de rango");
       irAEtapa(2);
       return false;
@@ -936,9 +938,9 @@ export function ObiraDrawer({ obira, ubicaciones = [], responsables = [], usuari
               <div className="obi-banner-txt">
                 <b>Finalizada</b>
                 {finalizacion && <> por {finalizacion.usuario?.nombre || "—"} el {fmtFechaHora(finalizacion.created_at)}</>}.{" "}
-                {puedeTodo
+                {puedeRepeticiones
                   ? "Si el problema se repite, cargá la repetición y vuelve a En proceso al guardar."
-                  : `Si el problema se repite, ${quienCargo} carga la repetición y vuelve a En proceso.`}
+                  : `Si el problema se repite, ${quienCargo} o el responsable del ítem cargan la repetición y vuelve a En proceso.`}
               </div>
               {puedeTodo && (
                 <div className="obi-banner-actions">
@@ -953,9 +955,9 @@ export function ObiraDrawer({ obira, ubicaciones = [], responsables = [], usuari
             <div className="obi-note">
               <Icon name="lock" size={13} />
               {puedeAnalisis
-                ? `Como responsable del ítem completás las etapas 4 a 7. Los datos generales, las repeticiones y la acción inmediata los modifica ${quienCargo} o un administrador.`
+                ? `Como responsable del ítem cargás las repeticiones y completás las etapas 4 a 7. Los datos generales y la acción inmediata los modifica ${quienCargo} o un administrador.`
                 : `Solo lectura: la obira la modifica ${quienCargo} o un administrador` +
-                  `${aprobada ? ", y las etapas 4 a 7 también su responsable del ítem" : ""}.` +
+                  `${aprobada ? ", y las repeticiones y las etapas 4 a 7 también su responsable del ítem" : ""}.` +
                   `${defin.some(puedoStatus) ? " Vos podés cambiar el status de tus contramedidas en la etapa 7." : ""}`}
             </div>
           )}
@@ -1040,12 +1042,12 @@ export function ObiraDrawer({ obira, ubicaciones = [], responsables = [], usuari
                 Tiempo total: <b>{fmtTiempoTotal(total)}</b>
               </span>
             </>}
-            soloLectura={!puedeTodo}
-            nota={!puedeTodo ? null : [
+            soloLectura={!puedeRepeticiones}
+            nota={!puedeRepeticiones ? null : [
               reglaFechaRep,
               finalizada && "Si cargás una repetición nueva, la obira vuelve a En proceso al guardar.",
             ].filter(Boolean).join(" ") || null}
-            notaError={puedeTodo && repsFueraDeRango > 0 && (
+            notaError={puedeRepeticiones && repsFueraDeRango > 0 && (
               `${repsFueraDeRango === 1 ? "Hay 1 repetición" : `Hay ${repsFueraDeRango} repeticiones`} con la fecha fuera de rango. ` +
               `${reglaFechaRep || ""} Corregila antes de guardar.`
             )}

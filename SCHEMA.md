@@ -434,7 +434,7 @@ Catálogo de ubicaciones que mantiene un admin (Configuración). Nombre único.
 ### Funciones
 Las escrituras de obiras, repeticiones, acciones, historial y evidencia pasan solo por estas funciones (`security definer`), que aplican las reglas del procedimiento.
 
-- **`guardar_obira(p_obira jsonb, p_repeticiones jsonb, p_acciones jsonb) → bigint`**: crea (sin `id`) o actualiza la obira y reemplaza sus repeticiones en una sola transacción; sincroniza las acciones con upsert (conserva los `id` y las marcas de aviso). Aplica los permisos (ver abajo) y el flujo de estado. Cuando la guarda el responsable del ítem (sin ser quien la cargó ni admin), los datos de las etapas 1 a 3 y las repeticiones quedan como estaban. En las contramedidas, además:
+- **`guardar_obira(p_obira jsonb, p_repeticiones jsonb, p_acciones jsonb) → bigint`**: crea (sin `id`) o actualiza la obira y reemplaza sus repeticiones en una sola transacción; sincroniza las acciones con upsert (conserva los `id` y las marcas de aviso). Aplica los permisos (ver abajo) y el flujo de estado. Cuando la guarda el responsable del ítem (sin ser quien la cargó ni admin), los datos generales y la acción inmediata (etapas 1 y 3) quedan como estaban; las repeticiones sí se guardan. En las contramedidas, además:
   - una que no fue aceptada no puede tener un status distinto de Pendiente;
   - cambiar la fecha de una que ya tenía fecha lo hace solo el responsable del ítem, quien cargó la obira o un admin, con `motivo_reprogramacion` (queda en el historial);
   - cambiar el responsable o mandar `reenviar` en una rechazada la deja otra vez Pendiente y genera un aviso nuevo;
@@ -451,7 +451,7 @@ Las escrituras de obiras, repeticiones, acciones, historial y evidencia pasan so
 - Quién hace qué (lo aplican esas funciones):
   - **Cargar** una obira: cualquier usuario.
   - **Aprobarla o rechazarla**: solo su responsable de aprobación (`aprobador_id`), que se elige entre los usuarios con `profiles.aprueba_obiras` (gerentes y supervisores).
-  - **Modificarla**: quien la cargó (`created_by`) o un admin, todo. Con la obira aprobada, el responsable del ítem completa las etapas 4 a 7 (Ishikawa, causa raíz, acciones y contramedidas) y reprograma contramedidas; no cambia las etapas 1 a 3 ni las repeticiones, y no la finaliza ni la reabre. El responsable de aprobación lo cambia solo un admin.
+  - **Modificarla**: quien la cargó (`created_by`) o un admin, todo. Con la obira aprobada, el responsable del ítem carga las repeticiones (etapa 2; una nueva vuelve a En proceso una obira Finalizada), completa las etapas 4 a 7 (Ishikawa, causa raíz, acciones y contramedidas) y reprograma contramedidas; no cambia los datos generales ni la acción inmediata (etapas 1 y 3), y no la finaliza ni la reabre a mano. El responsable de aprobación lo cambia solo un admin.
   - **Contramedida definitiva**: la persona asignada la acepta o la rechaza, sube la evidencia y, una vez aceptada, cambia su status (`cambiar_status_contramedida`).
   - El resto solo la ve.
 - Bucket `obiras-archivos`: suben archivos la persona asignada a la contramedida, el responsable del ítem y los admins (solo en `{obira_id}/{accion_id}/...` de una contramedida definitiva). Se puede borrar un archivo cuando ya no tiene registro en `ObirasArchivos`.
