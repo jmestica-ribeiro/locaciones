@@ -301,7 +301,7 @@ Para respetar dependencias, cargar en este orden:
 
 ## Gestión industrial › TPS › Obiras
 
-> Procedimiento: PO-MS-0XX "Carga y gestión de Obiras". Migraciones: `supabase/migrations/20261113134146_obiras.sql`, `20261119200520_obiras_ishikawa.sql`, `20261207120000_obiras_fechas_repeticion.sql`, `20261207150000_obiras_aprobacion.sql`, `20261207180000_obiras_correos.sql`, `20261207200000_obiras_estados_tiempo.sql`, `20261207230000_obiras_contramedidas.sql`, `20261209180000_obiras_permisos.sql`, `20261211120000_obiras_repeticiones_responsable.sql`, `20261211160000_obiras_verificacion_eficacia.sql`, `20261211170000_obiras_frecuencia_ultima_repeticion.sql`. Vista: `src/views/ObirasView.jsx`; formulario: `src/drawers/ObiraDrawer.jsx`; constantes y Excel: `src/obiras.js`; correos: `supabase/functions/send-notification-email/obiras.ts`.
+> Procedimiento: PO-MS-0XX "Carga y gestión de Obiras". Migraciones: `supabase/migrations/20261113134146_obiras.sql`, `20261119200520_obiras_ishikawa.sql`, `20261207120000_obiras_fechas_repeticion.sql`, `20261207150000_obiras_aprobacion.sql`, `20261207180000_obiras_correos.sql`, `20261207200000_obiras_estados_tiempo.sql`, `20261207230000_obiras_contramedidas.sql`, `20261209180000_obiras_permisos.sql`, `20261211120000_obiras_repeticiones_responsable.sql`, `20261211160000_obiras_verificacion_eficacia.sql`, `20261211170000_obiras_frecuencia_ultima_repeticion.sql`, `20261211180000_obiras_sin_finalizar_a_mano.sql`. Vista: `src/views/ObirasView.jsx`; formulario: `src/drawers/ObiraDrawer.jsx`; constantes y Excel: `src/obiras.js`; correos: `supabase/functions/send-notification-email/obiras.ts`.
 
 ```
 Obiras (id)
@@ -355,7 +355,7 @@ Registro de un problema (obira). El `id` es el número correlativo que se muestr
   - Empieza el día (hora de Argentina) en que la última contramedida definitiva pasó a implementada (`ObirasAcciones.implementada_at`), o el de la última reapertura si es posterior.
   - Una repetición posterior a esa implementación corta la verificación (hay que revisar la causa raíz y las contramedidas): vuelve a empezar cuando las contramedidas quedan otra vez todas implementadas después de la repetición.
   - `src/obiras.js` (`verificacionEficacia`) hace la misma cuenta para mostrarla en el formulario, el tablero y el Excel.
-- **Finalizada** también la puede marcar a mano quien cargó la obira o un admin (desde Sin iniciar o En proceso), y la pueden reabrir.
+- **Finalizada** no se marca a mano: `guardar_obira` rechaza `p_obira.estado = 'Finalizada'` en una obira que no lo está. Una Finalizada la reabren (vuelve a En proceso) quien la cargó o un admin. Las finalizadas a mano antes de este cambio quedan en el historial con su usuario.
 
 ### `ObirasRepeticiones`
 Fechas en las que se repitió el problema. La fecha no puede ser anterior a la de ocurrencia ni futura (hora de Argentina). Puede ser del mismo día de la ocurrencia si pasó después de la carga de la obira: se registra una vez guardada la obira (no en el guardado que la crea) y solo si la obira se cargó ese día o antes (`Obiras.created_at`). Lo controlan constraint triggers diferidos (`validar_fechas_repeticiones`) en `Obiras` y `ObirasRepeticiones`, que `guardar_obira` fuerza al final.
@@ -460,7 +460,7 @@ Las escrituras de obiras, repeticiones, acciones, historial y evidencia pasan so
 - Quién hace qué (lo aplican esas funciones):
   - **Cargar** una obira: cualquier usuario.
   - **Aprobarla o rechazarla**: solo su responsable de aprobación (`aprobador_id`), que se elige entre los usuarios con `profiles.aprueba_obiras` (gerentes y supervisores).
-  - **Modificarla**: quien la cargó (`created_by`) o un admin, todo. Con la obira aprobada, el responsable del ítem carga las repeticiones (etapa 2; una nueva vuelve a En proceso una obira Finalizada), completa las etapas 4 a 7 (Ishikawa, causa raíz, acciones y contramedidas) y reprograma contramedidas; no cambia los datos generales ni la acción inmediata (etapas 1 y 3), y no la finaliza ni la reabre a mano. El responsable de aprobación lo cambia solo un admin.
+  - **Modificarla**: quien la cargó (`created_by`) o un admin, todo. Con la obira aprobada, el responsable del ítem carga las repeticiones (etapa 2; una nueva vuelve a En proceso una obira Finalizada), completa las etapas 4 a 7 (Ishikawa, causa raíz, acciones y contramedidas) y reprograma contramedidas; no cambia los datos generales ni la acción inmediata (etapas 1 y 3), y no la reabre. Nadie la finaliza a mano (ver Flujo de estado). El responsable de aprobación lo cambia solo un admin.
   - **Contramedida definitiva**: la persona asignada la acepta o la rechaza, sube la evidencia y, una vez aceptada, cambia su status (`cambiar_status_contramedida`).
   - El resto solo la ve.
 - Bucket `obiras-archivos`: suben archivos la persona asignada a la contramedida, el responsable del ítem y los admins (solo en `{obira_id}/{accion_id}/...` de una contramedida definitiva). Se puede borrar un archivo cuando ya no tiene registro en `ObirasArchivos`.

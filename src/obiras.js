@@ -10,8 +10,8 @@ export const UNIDADES = ["Horas", "Días", "Meses"];
 //  · una obira nueva queda "En aprobación"; su responsable de aprobación la aprueba
 //    (pasa a "Sin iniciar") o la rechaza ("Rechazada", se corrige y se reenvía);
 //  · aprobada, pasa sola a "En proceso" cuando se carga análisis o una acción;
-//  · pasa sola a "Finalizada" al cumplir la verificación de eficacia (verificacionEficacia), y
-//    también la puede finalizar quien la cargó o un admin; una repetición nueva la vuelve a "En proceso".
+//  · pasa sola a "Finalizada" al cumplir la verificación de eficacia (verificacionEficacia; no se
+//    finaliza a mano); quien la cargó o un admin la reabren, y una repetición nueva la vuelve a "En proceso".
 export const ESTADOS = ["En aprobación", "Rechazada", "Sin iniciar", "En proceso", "Finalizada"];
 export const ESTADOS_GESTION = ["Sin iniciar", "En proceso", "Finalizada"];
 export const estaAprobada = (estado) => ESTADOS_GESTION.includes(estado);

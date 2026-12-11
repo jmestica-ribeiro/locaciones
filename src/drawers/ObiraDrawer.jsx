@@ -489,7 +489,8 @@ export function ObiraDrawer({ obira, ubicaciones = [], responsables = [], usuari
   /*
    * Estado general: no se elige, lo calcula la base al guardar (guardar_obira) con la misma regla:
    * aprobada → Sin iniciar; con análisis o acciones cargadas → En proceso (no vuelve atrás);
-   * Finalizada solo a mano, y una repetición nueva la vuelve a En proceso.
+   * Finalizada sola al cumplir la verificación de eficacia (no se finaliza a mano), y una repetición
+   * nueva la vuelve a En proceso.
    */
   const hayAnalisis = ISHIKAWA.some((c) => String(form[c.key] || "").trim())
     || !!String(form.causa_raiz || "").trim() || anorm.length > 0 || defin.length > 0;
@@ -499,7 +500,6 @@ export function ObiraDrawer({ obira, ubicaciones = [], responsables = [], usuari
     : finalizada ? (repNueva ? "En proceso" : "Finalizada")
       : (estadoGuardado === "En proceso" || hayAnalisis) ? "En proceso" : "Sin iniciar";
   const total = tiempoTotal(form, reps);
-  const contramedidasPendientes = defin.filter((a) => !/implementada/i.test(a.status || "")).length;
 
   /* ── Repeticiones: no anteriores a la ocurrencia ni futuras; del mismo día, después de la carga ── */
   const hoy = hoyISO();
@@ -570,7 +570,7 @@ export function ObiraDrawer({ obira, ubicaciones = [], responsables = [], usuari
     ...(tipo === "definitiva" ? { motivo_reprogramacion: a.motivo_reprogramacion || null, reenviar: !!a._reenviar } : {}),
   });
 
-  // estado: solo "Finalizada" (finalizar) o "En proceso" (reabrir); si no, el guardado y la base lo calcula.
+  // estado: solo "En proceso" (reabrir); si no, el guardado y la base lo calcula.
   const guardar = ({ reenviar = false, estado } = {}) => guardarObira(
     {
       ...form, id: obira?.id ?? null, cantidad: Number(form.cantidad),
@@ -598,8 +598,7 @@ export function ObiraDrawer({ obira, ubicaciones = [], responsables = [], usuari
         mensaje: esNueva ? `Obira #${id} creada y enviada a aprobación`
           : reenviar ? `Obira #${id} reenviada a aprobación`
             : finalizada && final !== "Finalizada" ? `Obira #${id} guardada: vuelve a En proceso`
-              : !finalizada && final === "Finalizada" ? `Obira #${id} finalizada`
-                : `Obira #${id} guardada`,
+              : `Obira #${id} guardada`,
       });
     } catch (err) {
       setErrorGuardar(err.message || "No se pudo guardar la obira");
@@ -991,13 +990,6 @@ export function ObiraDrawer({ obira, ubicaciones = [], responsables = [], usuari
                       ? "Cumplió la verificación de eficacia: pasa sola a Finalizada en la revisión diaria."
                       : "Pasa sola a Finalizada cuando, con las contramedidas definitivas implementadas, el problema no se repite durante el período de verificación."}
               </div>
-              {puedeTodo && (
-                <div className="obi-banner-actions">
-                  <button type="button" className="btn btn-cream btn-sm" onClick={() => setConfirm("finalizar")} disabled={saving}>
-                    <Icon name="checkCircle" size={14} /> Finalizar obira
-                  </button>
-                </div>
-              )}
             </div>
           )}
           {finalizada && (
@@ -1093,7 +1085,7 @@ export function ObiraDrawer({ obira, ubicaciones = [], responsables = [], usuari
                 hint={estadoAlGuardar !== estadoGuardado ? "Cambia al guardar" : null}>
                 <div className="input obi-input-ro"
                   title={aprobada
-                    ? "Se actualiza solo según lo cargado; pasa a Finalizada al cumplir la verificación de eficacia (o a mano)"
+                    ? "Se actualiza solo según lo cargado; pasa a Finalizada al cumplir la verificación de eficacia"
                     : "Lo cambia la aprobación"}>
                   <span className={clsx("pill", ESTADO_PILL[estadoGuardado])}>{estadoGuardado}</span>
                   {estadoAlGuardar !== estadoGuardado && <>
@@ -1242,17 +1234,6 @@ export function ObiraDrawer({ obira, ubicaciones = [], responsables = [], usuari
           <div className="rec-confirm">
             {confirm === "cerrar" ? (
               <p>Hay cambios sin guardar. ¿Querés descartarlos?</p>
-            ) : confirm === "finalizar" ? (
-              <>
-                <p>¿Finalizar la obira <b>#{obira.id}</b>? Queda como mitigada; si el problema se repite, vuelve a En proceso.</p>
-                {contramedidasPendientes > 0 && (
-                  <p className="obi-confirm-aviso">
-                    <Icon name="alert" size={14} />{" "}
-                    {contramedidasPendientes === 1 ? "Hay 1 contramedida definitiva" : `Hay ${contramedidasPendientes} contramedidas definitivas`} sin implementar.
-                  </p>
-                )}
-                {dirty && <p className="obi-confirm-aviso">Se guardan también los cambios que hiciste.</p>}
-              </>
             ) : confirm === "reabrir" ? (
               <>
                 <p>¿Reabrir la obira <b>#{obira.id}</b>? Vuelve a En proceso.</p>
@@ -1267,10 +1248,9 @@ export function ObiraDrawer({ obira, ubicaciones = [], responsables = [], usuari
               </button>
               {confirm === "cerrar" ? (
                 <button className="btn btn-sm btn-danger" onClick={onClose}>Descartar cambios</button>
-              ) : confirm === "finalizar" || confirm === "reabrir" ? (
-                <button className="btn btn-sm btn-gold" disabled={saving}
-                  onClick={() => handleGuardar({ estado: confirm === "finalizar" ? "Finalizada" : "En proceso" })}>
-                  {saving ? "Guardando…" : confirm === "finalizar" ? "Finalizar" : "Reabrir"}
+              ) : confirm === "reabrir" ? (
+                <button className="btn btn-sm btn-gold" disabled={saving} onClick={() => handleGuardar({ estado: "En proceso" })}>
+                  {saving ? "Guardando…" : "Reabrir"}
                 </button>
               ) : (
                 <button className="btn btn-sm btn-danger" onClick={handleEliminar} disabled={eliminando}>
