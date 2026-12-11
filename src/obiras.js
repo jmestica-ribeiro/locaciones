@@ -6,20 +6,23 @@
 export const SECTORES = ["Locaciones", "Obras Públicas"];
 export const UNIDADES = ["Horas", "Días", "Meses"];
 
-// Estados (PO-MS-0XX, 5.9 y Figura 7). Los maneja la base (guardar_obira):
-//  · una obira nueva queda "En aprobación"; su responsable de aprobación la aprueba
-//    (pasa a "Sin iniciar") o la rechaza ("Rechazada", se corrige y se reenvía);
-//  · aprobada, pasa sola a "En proceso" cuando se carga análisis o una acción;
-//  · pasa sola a "Finalizada" al cumplir la verificación de eficacia (verificacionEficacia; no se
-//    finaliza a mano); quien la cargó o un admin la reabren, y una repetición nueva la vuelve a "En proceso".
-export const ESTADOS = ["En aprobación", "Rechazada", "Sin iniciar", "En proceso", "Finalizada"];
-export const ESTADOS_GESTION = ["Sin iniciar", "En proceso", "Finalizada"];
+// Estados (Figura 7 del PO-MS-0XX). Los maneja la base (guardar_obira, cambiar_status_contramedida,
+// resolver_aprobacion_obira, finalizar_obiras_verificadas); ninguno se elige a mano:
+//  · una obira nueva queda "En aprobación"; su responsable de aprobación la aprueba (pasa directo
+//    a "En proceso") o la rechaza ("Rechazada", se corrige y se reenvía);
+//  · con todas las contramedidas definitivas implementadas pasa a "En verificación" (verificación
+//    de eficacia); si se agrega o se desmarca una contramedida, o el problema se repite después de
+//    implementarlas, vuelve a "En proceso" (estadoGestion);
+//  · pasa sola a "Finalizada" al cumplir el período de verificación sin repetirse; quien la cargó o
+//    un admin la reabren, y una repetición nueva la vuelve a "En proceso".
+export const ESTADOS = ["En aprobación", "Rechazada", "En proceso", "En verificación", "Finalizada"];
+export const ESTADOS_GESTION = ["En proceso", "En verificación", "Finalizada"];
 export const estaAprobada = (estado) => ESTADOS_GESTION.includes(estado);
 export const ESTADO_PILL = {
   "En aprobación": "pill-blue",
   "Rechazada": "pill-red",
-  "Sin iniciar": "pill-dim2",
   "En proceso": "pill-cream-gold",
+  "En verificación": "pill-violet",
   "Finalizada": "pill-green",
 };
 
@@ -50,11 +53,12 @@ export const ISHIKAWA = [
   { key: "ishikawa_medicion", label: "Medición" },
 ];
 
-// Etapas del flujo de una obira (PO-MS-0XX, 5.1): cada una es una sección del formulario.
+// Etapas del flujo de una obira (Figura 7 del PO-MS-0XX): cada una es una sección del formulario,
+// en este orden. Contención (la acción inmediata) va antes que Repeticiones.
 export const ETAPAS = [
   { n: 1, etapa: "Alta del ítem", seccion: "Datos generales" },
-  { n: 2, etapa: "Repeticiones", seccion: "Fechas de repetición del problema" },
-  { n: 3, etapa: "Contención", seccion: "Acción inmediata" },
+  { n: 2, etapa: "Contención", seccion: "Acción inmediata" },
+  { n: 3, etapa: "Repeticiones", seccion: "Fechas de repetición del problema" },
   { n: 4, etapa: "Análisis", seccion: "Análisis de causa raíz · Diagrama Ishikawa" },
   { n: 5, etapa: "Causa raíz", seccion: "Causa raíz preliminar" },
   { n: 6, etapa: "Respuesta rápida", seccion: "Gestión de anormalidades" },
@@ -72,7 +76,7 @@ export const ETAPAS_INICIALES = 3;
 
 /**
  * Cuánto se cargó de cada etapa. estado: "completa" | "parcial" | "pendiente" | "info" | "bloqueada"
- * ("info" = etapa 2, que puede quedar vacía si el problema no se repitió; "bloqueada" = etapas 4
+ * ("info" = etapa 3, que puede quedar vacía si el problema no se repitió; "bloqueada" = etapas 4
  * a 7 de una obira que todavía no se aprobó).
  */
 export function progresoEtapas(o, { repeticiones = [], anormalidades = [], definitivas = [], aprobada = true } = {}) {
@@ -82,8 +86,8 @@ export function progresoEtapas(o, { repeticiones = [], anormalidades = [], defin
   const porCampo = (v) => (lleno(v) ? ["completa", "Completa"] : ["pendiente", "Pendiente"]);
   const estados = {
     1: faltan === 0 ? ["completa", "Completa"] : [faltan < OBLIGATORIOS.length ? "parcial" : "pendiente", `Faltan ${plural(faltan, "dato", "datos")}`],
-    2: ["info", repeticiones.length ? plural(repeticiones.length, "repetición", "repeticiones") : "Sin repeticiones"],
-    3: porCampo(o.accion_inmediata),
+    2: porCampo(o.accion_inmediata),
+    3: ["info", repeticiones.length ? plural(repeticiones.length, "repetición", "repeticiones") : "Sin repeticiones"],
     4: ishikawa === ISHIKAWA.length ? ["completa", "Completa"] : [ishikawa ? "parcial" : "pendiente", `${ishikawa} de ${ISHIKAWA.length}`],
     5: porCampo(o.causa_raiz),
     6: porLista(anormalidades, "acción", "acciones"),
@@ -210,6 +214,14 @@ export function verificacionEficacia({ ocurrencia, repeticiones = [], definitiva
     estado: repetidaEl ? "repetida" : fin <= hoy ? "cumplida" : "en-curso",
   };
 }
+
+/**
+ * Estado de una obira aprobada y no Finalizada según su verificación de eficacia: "En verificación"
+ * con todas las contramedidas implementadas y sin repetirse después; si no, "En proceso". Es la
+ * misma regla que obira_estado_gestion en la base, que es la que lo guarda.
+ */
+export const estadoGestion = (verif) =>
+  verif.estado === "en-curso" || verif.estado === "cumplida" ? "En verificación" : "En proceso";
 
 /** Datos para verificacionEficacia de una obira tal como viene de la base (getObiras). */
 export const datosVerificacion = (o) => ({

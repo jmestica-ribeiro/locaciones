@@ -2457,6 +2457,8 @@ body {
 
 /* Flujo de aprobación */
 .pill-blue { background: rgba(91,159,212,0.14); color: #3d7fb3; }
+/* Obiras: estado "En verificación" (distinto del dorado de En proceso y del verde de Finalizada). */
+.pill-violet { background: rgba(132,94,194,0.12); color: #6b4aa8; border-color: rgba(132,94,194,0.35); }
 .obi-banner {
   display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 18px; padding: 11px 14px;
   font-size: 13px; line-height: 1.45; color: var(--on-cream);

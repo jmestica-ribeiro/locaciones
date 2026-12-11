@@ -47,10 +47,11 @@ function CeldaTiempoTotal({ o }) {
 /** Aclaración del estado al pasar el mouse: quién aprueba, o hasta cuándo dura la verificación de eficacia. */
 function tituloEstado(o) {
   if (o.estado === "En aprobación") return o.aprobador?.nombre ? `Aprueba: ${o.aprobador.nombre}` : undefined;
-  if (o.estado !== "En proceso") return undefined;
+  if (o.estado !== "En proceso" && o.estado !== "En verificación") return undefined;
   const v = verificacionEficacia(datosVerificacion(o));
-  if (v.estado === "en-curso" || v.estado === "cumplida") return `En verificación de eficacia hasta el ${fmtFecha(v.fin)}`;
+  if (v.estado === "en-curso" || v.estado === "cumplida") return `Verificación de eficacia hasta el ${fmtFecha(v.fin)}`;
   if (v.estado === "repetida") return `Se repitió el ${fmtFecha(v.repetidaEl)}, después de implementar las contramedidas`;
+  if (v.estado === "pendiente") return `Falta${v.pendientes === 1 ? " 1 contramedida" : `n ${v.pendientes} contramedidas`} por implementar`;
   return undefined;
 }
 
