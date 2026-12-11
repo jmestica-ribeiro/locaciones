@@ -2505,6 +2505,15 @@ body {
 .obi-note { display: flex; align-items: center; gap: 6px; margin: 10px 2px 0; font-size: 11.5px; font-style: italic; color: var(--on-cream-2); }
 .obi-note-err { font-style: normal; font-weight: 600; color: var(--red); }
 
+/* Verificación de eficacia */
+.obi-verif {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 1px; margin: 16px 0 0;
+  background: var(--line-cream); border: 1px solid var(--line-cream);
+}
+.obi-verif > div { padding: 10px 14px; background: #fff; }
+.obi-verif dt { font-size: 10.5px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--on-cream-2); }
+.obi-verif dd { margin: 3px 0 0; font-family: var(--font-display); font-size: 15px; color: var(--on-cream); font-variant-numeric: tabular-nums; }
+
 .obi-subform { margin-top: 12px; padding: 16px; background: #fff; border: 1.5px solid rgba(231,177,58,0.55); }
 .obi-subform .obi-grid { align-items: end; }
 .obi-subform-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 14px; }

@@ -9,6 +9,7 @@ import { cacheGet, cacheSet } from '../db.js';
 import {
   SECTORES, ESTADOS, ESTADOS_GESTION, ESTADO_PILL,
   cantidadEnHoras, tiempoTotal, tiempoTotalEnHoras, fmtCantidad, fmtTiempoTotal, fmtEnHoras, fmtFecha, norm, exportarObirasXlsx,
+  verificacionEficacia, datosVerificacion,
 } from '../obiras.js';
 import { ObiraDrawer } from '../drawers/ObiraDrawer.jsx';
 import { AccionesDefinitivasDrawer } from '../drawers/AccionesDefinitivasDrawer.jsx';
@@ -41,6 +42,16 @@ const compararTexto = (k) => (a, b) => String(a[k] ?? "").localeCompare(String(b
 function CeldaTiempoTotal({ o }) {
   const t = tiempoTotal(o);
   return <td className="obi-nowrap" title={t.unidad === null ? fmtEnHoras(t.horas) : undefined}>{fmtTiempoTotal(t)}</td>;
+}
+
+/** Aclaración del estado al pasar el mouse: quién aprueba, o hasta cuándo dura la verificación de eficacia. */
+function tituloEstado(o) {
+  if (o.estado === "En aprobación") return o.aprobador?.nombre ? `Aprueba: ${o.aprobador.nombre}` : undefined;
+  if (o.estado !== "En proceso") return undefined;
+  const v = verificacionEficacia(datosVerificacion(o));
+  if (v.estado === "en-curso" || v.estado === "cumplida") return `En verificación de eficacia hasta el ${fmtFecha(v.fin)}`;
+  if (v.estado === "repetida") return `Se repitió el ${fmtFecha(v.repetidaEl)}, después de implementar las contramedidas`;
+  return undefined;
 }
 
 /** Lee las obiras de la base; si no hay conexión, usa la última copia guardada. */
@@ -390,7 +401,7 @@ export function ObirasView() {
                     <td className="obi-cell-clip" title={o.titulo}>{o.titulo}</td>
                     <td>
                       <span className={clsx("pill", ESTADO_PILL[o.estado] || "pill-dim2")}
-                        title={o.estado === "En aprobación" && o.aprobador?.nombre ? `Aprueba: ${o.aprobador.nombre}` : undefined}>
+                        title={tituloEstado(o)}>
                         {o.estado}
                       </span>
                     </td>

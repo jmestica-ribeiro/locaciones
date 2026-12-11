@@ -10,7 +10,8 @@ export const UNIDADES = ["Horas", "Días", "Meses"];
 //  · una obira nueva queda "En aprobación"; su responsable de aprobación la aprueba
 //    (pasa a "Sin iniciar") o la rechaza ("Rechazada", se corrige y se reenvía);
 //  · aprobada, pasa sola a "En proceso" cuando se carga análisis o una acción;
-//  · "Finalizada" la decide el usuario, y una repetición nueva la vuelve a "En proceso".
+//  · pasa sola a "Finalizada" al cumplir la verificación de eficacia (verificacionEficacia), y
+//    también la puede finalizar quien la cargó o un admin; una repetición nueva la vuelve a "En proceso".
 export const ESTADOS = ["En aprobación", "Rechazada", "Sin iniciar", "En proceso", "Finalizada"];
 export const ESTADOS_GESTION = ["Sin iniciar", "En proceso", "Finalizada"];
 export const estaAprobada = (estado) => ESTADOS_GESTION.includes(estado);
@@ -137,6 +138,107 @@ export function errorFechaRepeticion(fecha, ocurrencia, hoy = hoyISO(), carga = 
 export function primeraFechaRepeticion(ocurrencia, carga = null) {
   if (!ocurrencia) return "";
   return carga && carga.fecha <= ocurrencia ? ocurrencia : sumarDias(ocurrencia, 1);
+}
+
+/* ── Verificación de eficacia (PO-MS-0XX, 5.8.2) ───────────────────────── */
+
+// Contramedida cumplida: status "CM implementada" o "CM implementada y estandarizada".
+export const estaImplementada = (a) => /implementada/i.test(a?.status || "");
+
+// Período mínimo de verificación.
+export const MESES_VERIFICACION = 3;
+
+/** "2026-11-30" + 3 → "2027-02-28": meses calendario; si el día no existe, el último del mes (como Postgres). */
+export function sumarMeses(iso, n) {
+  const [y, m, d] = String(iso).slice(0, 10).split("-").map(Number);
+  const ultimo = new Date(Date.UTC(y, m - 1 + n + 1, 0)).getUTCDate();
+  return new Date(Date.UTC(y, m - 1 + n, Math.min(d, ultimo))).toISOString().slice(0, 10);
+}
+
+const diasEntre = (desde, hasta) => (Date.parse(`${hasta}T00:00:00Z`) - Date.parse(`${desde}T00:00:00Z`)) / 86400000;
+const maxISO = (a, b) => (b > a ? b : a);
+
+/**
+ * Frecuencia de repetición: días entre la fecha de ocurrencia y la de la última repetición.
+ * { dias, desde: ocurrencia, hasta: última repetición }; sin repeticiones, dias 0 y hasta null.
+ */
+export function frecuenciaRepeticion(ocurrencia, repeticiones = []) {
+  const fechas = repeticiones.map((r) => r.fecha).filter(Boolean);
+  if (!ocurrencia || !fechas.length) return { dias: 0, desde: ocurrencia || null, hasta: null };
+  const hasta = fechas.reduce(maxISO);
+  return { dias: Math.max(0, diasEntre(ocurrencia, hasta)), desde: ocurrencia, hasta };
+}
+
+/**
+ * Período de verificación: la frecuencia si es mayor a 3 meses ({ dias, desde, hasta }); si es
+ * menor o igual, o 0, 3 meses ({ meses: 3 }). Los 3 meses se miden en meses calendario sobre las
+ * fechas de la frecuencia: 01/06 → 01/09 son 3 meses justos.
+ */
+export function periodoVerificacion(frecuencia) {
+  return frecuencia.hasta && frecuencia.hasta > sumarMeses(frecuencia.desde, MESES_VERIFICACION)
+    ? frecuencia : { meses: MESES_VERIFICACION };
+}
+
+/**
+ * Verificación de eficacia de una obira: la misma cuenta que obira_verificacion en la base, que la
+ * pasa sola a Finalizada (finalizar_obiras_verificadas, todos los días a las 00:10).
+ *  · frecuencia y periodo: frecuenciaRepeticion y periodoVerificacion;
+ *  · inicio: el día en que quedaron todas las contramedidas definitivas implementadas
+ *    (implementadas), o el de la última reapertura si es posterior; fin: inicio + periodo;
+ *  · repetidaEl: primera repetición posterior a la implementación (corta la verificación);
+ *  · estado: "sin-contramedidas" | "pendiente" (falta implementar alguna: pendientes) |
+ *    "repetida" | "en-curso" | "cumplida" (ya pasó el período sin repetirse).
+ * definitivas: con status e implementada_at; una implementada sin implementada_at todavía no se
+ * guardó (la base le pone la fecha del día). aprobaciones: historial de la obira (reaperturas).
+ */
+export function verificacionEficacia({ ocurrencia, repeticiones = [], definitivas = [], aprobaciones = [], hoy = hoyISO() }) {
+  const frecuencia = frecuenciaRepeticion(ocurrencia, repeticiones);
+  const periodo = periodoVerificacion(frecuencia);
+
+  if (!definitivas.length) return { frecuencia, periodo, estado: "sin-contramedidas" };
+  const pendientes = definitivas.filter((a) => !estaImplementada(a)).length;
+  if (pendientes) return { frecuencia, periodo, estado: "pendiente", pendientes };
+
+  const implementadas = definitivas.map((a) => fechaHoraAR(a.implementada_at)?.fecha || hoy).reduce(maxISO);
+  const reapertura = aprobaciones.filter((x) => x.evento === "reabierta")
+    .map((x) => fechaHoraAR(x.created_at)?.fecha).filter(Boolean).reduce(maxISO, "");
+  const inicio = maxISO(implementadas, reapertura);
+  const fin = periodo.meses ? sumarMeses(inicio, periodo.meses) : sumarDias(inicio, periodo.dias);
+  const repetidaEl = repeticiones.map((r) => r.fecha).filter((f) => f && f > implementadas).sort()[0] || null;
+  return {
+    frecuencia, periodo, implementadas, inicio, fin, repetidaEl,
+    estado: repetidaEl ? "repetida" : fin <= hoy ? "cumplida" : "en-curso",
+  };
+}
+
+/** Datos para verificacionEficacia de una obira tal como viene de la base (getObiras). */
+export const datosVerificacion = (o) => ({
+  ocurrencia: o.fecha_ocurrencia,
+  repeticiones: o.repeticiones || [],
+  definitivas: (o.acciones || []).filter((a) => a.tipo === "definitiva"),
+  aprobaciones: o.aprobaciones || [],
+});
+
+/** Días entre dos fechas y, desde un mes, en meses calendario: "96 días (3 meses y 4 días)". */
+function fmtDiasYMeses({ dias, desde, hasta }) {
+  let meses = 0;
+  while (sumarMeses(desde, meses + 1) <= hasta) meses++;
+  if (!meses) return fmtCantidad(dias, "Días");
+  const resto = diasEntre(sumarMeses(desde, meses), hasta);
+  return `${fmtCantidad(dias, "Días")} (${fmtCantidad(meses, "Meses")}${resto ? ` y ${fmtCantidad(resto, "Días")}` : ""})`;
+}
+
+/** Frecuencia para mostrar: "92 días (3 meses)"; "Sin repeticiones" si no se repitió. */
+export function fmtFrecuencia(f) {
+  if (!f?.hasta) return "Sin repeticiones";
+  if (!f.dias) return "0 días (la última repetición fue el día de la ocurrencia)";
+  return fmtDiasYMeses(f);
+}
+
+/** { meses: 3 } → "3 meses" · la frecuencia, si es el período → "120 días (3 meses y 29 días)". */
+export function fmtPeriodo(p) {
+  if (!p) return "—";
+  return p.meses ? fmtCantidad(p.meses, "Meses") : fmtDiasYMeses(p);
 }
 
 /* ── Tiempos ───────────────────────────────────────────────────────────── */
@@ -275,6 +377,7 @@ export async function exportarObirasXlsx(obiras) {
 
   XLSX.utils.book_append_sheet(wb, hoja(XLSX, obiras.map((o) => {
     const total = tiempoTotal(o);
+    const verif = verificacionEficacia(datosVerificacion(o));
     return {
       "ID": o.id,
       "Fecha de ocurrencia": xlDate(o.fecha_ocurrencia),
@@ -288,6 +391,9 @@ export async function exportarObirasXlsx(obiras) {
       "Repeticiones": o.repeticiones?.length || 0,
       "Tiempo total": fmtTiempoTotal(total),
       "Tiempo total (horas)": Math.round(total.horas * 100) / 100,
+      "Frecuencia de repetición (días)": verif.frecuencia.hasta ? verif.frecuencia.dias : "",
+      "Período de verificación": fmtPeriodo(verif.periodo),
+      "Verificación hasta": xlDate(verif.fin),
       "Estado general": o.estado,
       "Responsable": o.responsable || "",
       "Responsable aprobación": o.aprobador?.nombre || "",
@@ -295,7 +401,7 @@ export async function exportarObirasXlsx(obiras) {
       ...Object.fromEntries(ISHIKAWA.map((c) => [`Ishikawa · ${c.label}`, o[c.key] || ""])),
       "Causa raíz preliminar": o.causa_raiz || "",
     };
-  }), [6, 12, 15, 14, 20, 45, 45, 8, 9, 12, 18, 12, 14, 22, 22, 40, ...ISHIKAWA.map(() => 35), 40]), "Obiras");
+  }), [6, 12, 15, 14, 20, 45, 45, 8, 9, 12, 18, 12, 14, 20, 13, 14, 22, 22, 40, ...ISHIKAWA.map(() => 35), 40]), "Obiras");
 
   const reps = obiras.flatMap((o) => [...(o.repeticiones || [])].sort(porFecha).map((r) => ({
     "ID obira": o.id,

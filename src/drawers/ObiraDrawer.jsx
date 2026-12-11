@@ -10,6 +10,7 @@ import {
   SECTORES, UNIDADES, ESTADO_PILL, ACEPTACION_PILL, STATUS_ANORMALIDAD, STATUS_DEFINITIVA, ISHIKAWA, ETAPAS,
   estaAprobada, ultimoEvento, progresoEtapas, errorFechaRepeticion, primeraFechaRepeticion, fechaHoraAR, tiempoTotal,
   fmtTiempoTotal, fmtEnHoras, fmtFecha, fmtFechaHora, hoyISO, porOrden, porFecha,
+  verificacionEficacia, estaImplementada, fmtFrecuencia, fmtPeriodo, MESES_VERIFICACION,
 } from '../obiras.js';
 
 // Íconos de cada categoría del Ishikawa (las categorías viven en obiras.js).
@@ -352,6 +353,62 @@ function HistorialContramedida({ historial = [] }) {
   );
 }
 
+/* ── Verificación de eficacia (PO-MS-0XX, 5.8.2) ───────────────────────── */
+
+/** Qué pasa con la verificación (v: verificacionEficacia de obiras.js). */
+function textoVerificacion(v) {
+  switch (v.estado) {
+    case "sin-contramedidas":
+      return "Empieza cuando haya contramedidas definitivas y estén todas implementadas.";
+    case "pendiente":
+      return `Empieza cuando estén todas las contramedidas definitivas implementadas (${v.pendientes === 1 ? "falta 1" : `faltan ${v.pendientes}`}).`;
+    case "repetida":
+      return `Se repitió el ${fmtFecha(v.repetidaEl)}, después de implementar las contramedidas: revisá la causa raíz y las contramedidas. ` +
+        "La verificación vuelve a empezar cuando estén otra vez todas implementadas.";
+    case "cumplida":
+      return "Cumplió el período sin repetirse: pasa sola a Finalizada en la revisión diaria (00:10).";
+    default:
+      return `Si no se repite hasta el ${fmtFecha(v.fin)}, pasa sola a Finalizada.`;
+  }
+}
+
+function VerificacionEficacia({ v, finalizada }) {
+  const alerta = !finalizada && v.estado === "repetida";
+  return (
+    <section className="obi-sec" data-etapa="verificacion">
+      <div className="obi-sec-band">
+        <span className="obi-sec-num" aria-hidden="true"><Icon name="target" size={17} /></span>
+        <div className="min-w-0">
+          <div className="obi-sec-eyebrow">Cierre</div>
+          <h3>Verificación de eficacia</h3>
+          <p>
+            Empieza cuando quedan todas las contramedidas definitivas implementadas. Si el modo de falla no se repite
+            durante el período de verificación, la obira pasa sola a Finalizada. Frecuencia de repetición: días entre la
+            fecha de ocurrencia y la última repetición. Período: la frecuencia si es mayor a {MESES_VERIFICACION} meses;
+            si es menor o igual, o si no se repitió, {MESES_VERIFICACION} meses.
+          </p>
+        </div>
+      </div>
+      <dl className="obi-verif">
+        <div>
+          <dt>Frecuencia de repetición</dt>
+          <dd title={v.frecuencia.hasta
+            ? `Del ${fmtFecha(v.frecuencia.desde)} (ocurrencia) al ${fmtFecha(v.frecuencia.hasta)} (última repetición)` : undefined}>
+            {fmtFrecuencia(v.frecuencia)}
+          </dd>
+        </div>
+        <div><dt>Período de verificación</dt><dd>{fmtPeriodo(v.periodo)}</dd></div>
+        <div><dt>Desde</dt><dd>{v.inicio ? fmtFecha(v.inicio) : "—"}</dd></div>
+        <div><dt>Hasta</dt><dd>{v.fin ? fmtFecha(v.fin) : "—"}</dd></div>
+      </dl>
+      <div className={clsx("obi-note", alerta && "obi-note-err")}>
+        <Icon name={alerta ? "alert" : "clock"} size={13} />{" "}
+        {finalizada ? "La obira está Finalizada: si el problema se repite, vuelve a En proceso." : textoVerificacion(v)}
+      </div>
+    </section>
+  );
+}
+
 /* ── Drawer ─────────────────────────────────────────────────────────────── */
 export function ObiraDrawer({ obira, ubicaciones = [], responsables = [], usuarios = [], miId, isAdmin, onClose, onSaved, onDeleted, onActualizada }) {
   const esNueva = !obira?.id;
@@ -447,6 +504,8 @@ export function ObiraDrawer({ obira, ubicaciones = [], responsables = [], usuari
   /* ── Repeticiones: no anteriores a la ocurrencia ni futuras; del mismo día, después de la carga ── */
   const hoy = hoyISO();
   const ocurrencia = form.fecha_ocurrencia;
+  // Verificación de eficacia con lo que hay en el formulario (la base hace la misma cuenta).
+  const verif = verificacionEficacia({ ocurrencia, repeticiones: reps, definitivas: defin, aprobaciones: obira?.aprobaciones || [], hoy });
   const carga = esNueva ? null : fechaHoraAR(obira.created_at);
   const primeraFechaRep = primeraFechaRepeticion(ocurrencia, carga);
   const errorRep = (r) => errorFechaRepeticion(r.fecha, ocurrencia, hoy, carga);
@@ -634,7 +693,10 @@ export function ObiraDrawer({ obira, ubicaciones = [], responsables = [], usuari
     setErrorGuardar(null);
     try {
       const nuevo = await cambiarStatusContramedida(f.id, status);
-      setDefin((filas) => filas.map((x) => (x._key === f._key ? { ...x, status: nuevo } : x)));
+      // implementada_at, como el trigger de la base: se pone al pasar a implementada y se borra al salir.
+      const implementadaAt = (x) => (!estaImplementada({ status: nuevo }) ? null
+        : estaImplementada(x) ? x.implementada_at : new Date().toISOString());
+      setDefin((filas) => filas.map((x) => (x._key === f._key ? { ...x, status: nuevo, implementada_at: implementadaAt(x) } : x)));
       onActualizada?.(obira.id);
     } catch (err) {
       setErrorGuardar(err.message || "No se pudo cambiar el status");
@@ -921,7 +983,13 @@ export function ObiraDrawer({ obira, ubicaciones = [], responsables = [], usuari
                 {aprobacion
                   ? <>Aprobada por {aprobacion.usuario?.nombre || "—"} el {fmtFechaHora(aprobacion.created_at)}. </>
                   : <>Aprobada. </>}
-                {puedeTodo ? "Cuando la consideres mitigada, finalizala." : `La finaliza ${quienCargo} cuando la considere mitigada.`}
+                {verif.estado === "en-curso"
+                  ? <>En verificación de eficacia: si no se repite, pasa sola a Finalizada el <b>{fmtFecha(verif.fin)}</b>.</>
+                  : verif.estado === "repetida"
+                    ? <>Se repitió el {fmtFecha(verif.repetidaEl)}, después de implementar las contramedidas: revisá la causa raíz y las contramedidas.</>
+                    : verif.estado === "cumplida"
+                      ? "Cumplió la verificación de eficacia: pasa sola a Finalizada en la revisión diaria."
+                      : "Pasa sola a Finalizada cuando, con las contramedidas definitivas implementadas, el problema no se repite durante el período de verificación."}
               </div>
               {puedeTodo && (
                 <div className="obi-banner-actions">
@@ -937,7 +1005,10 @@ export function ObiraDrawer({ obira, ubicaciones = [], responsables = [], usuari
               <Icon name="checkCircle" size={16} />
               <div className="obi-banner-txt">
                 <b>Finalizada</b>
-                {finalizacion && <> por {finalizacion.usuario?.nombre || "—"} el {fmtFechaHora(finalizacion.created_at)}</>}.{" "}
+                {/* La finalización automática (finalizar_obiras_verificadas) no tiene usuario y lleva el período en motivo. */}
+                {finalizacion && (finalizacion.motivo
+                  ? <> automáticamente el {fmtFechaHora(finalizacion.created_at)}. {finalizacion.motivo}</>
+                  : <> por {finalizacion.usuario?.nombre || "—"} el {fmtFechaHora(finalizacion.created_at)}</>)}.{" "}
                 {puedeRepeticiones
                   ? "Si el problema se repite, cargá la repetición y vuelve a En proceso al guardar."
                   : `Si el problema se repite, ${quienCargo} o el responsable del ítem cargan la repetición y vuelve a En proceso.`}
@@ -1021,7 +1092,9 @@ export function ObiraDrawer({ obira, ubicaciones = [], responsables = [], usuari
               <Campo label="Estado general"
                 hint={estadoAlGuardar !== estadoGuardado ? "Cambia al guardar" : null}>
                 <div className="input obi-input-ro"
-                  title={aprobada ? "Se actualiza solo según lo cargado; Finalizada se marca a mano" : "Lo cambia la aprobación"}>
+                  title={aprobada
+                    ? "Se actualiza solo según lo cargado; pasa a Finalizada al cumplir la verificación de eficacia (o a mano)"
+                    : "Lo cambia la aprobación"}>
                   <span className={clsx("pill", ESTADO_PILL[estadoGuardado])}>{estadoGuardado}</span>
                   {estadoAlGuardar !== estadoGuardado && <>
                     <Icon name="chevR" size={13} />
@@ -1133,6 +1206,9 @@ export function ObiraDrawer({ obira, ubicaciones = [], responsables = [], usuari
             puedeBorrar={(f) => (f.evidencias?.length ? "Tiene evidencia adjunta: borrala antes de quitar la contramedida" : true)}
             detalleFila={detalleCm}
           />
+
+          {/* ── Verificación de eficacia: cuándo pasa sola a Finalizada ── */}
+          {aprobada && <VerificacionEficacia v={verif} finalizada={finalizada} />}
         </div>
 
         <div className="drawer-foot obi-foot">

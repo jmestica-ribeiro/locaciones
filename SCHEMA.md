@@ -301,7 +301,7 @@ Para respetar dependencias, cargar en este orden:
 
 ## Gestión industrial › TPS › Obiras
 
-> Procedimiento: PO-MS-0XX "Carga y gestión de Obiras". Migraciones: `supabase/migrations/20261113134146_obiras.sql`, `20261119200520_obiras_ishikawa.sql`, `20261207120000_obiras_fechas_repeticion.sql`, `20261207150000_obiras_aprobacion.sql`, `20261207180000_obiras_correos.sql`, `20261207200000_obiras_estados_tiempo.sql`, `20261207230000_obiras_contramedidas.sql`, `20261209180000_obiras_permisos.sql`. Vista: `src/views/ObirasView.jsx`; formulario: `src/drawers/ObiraDrawer.jsx`; constantes y Excel: `src/obiras.js`; correos: `supabase/functions/send-notification-email/obiras.ts`.
+> Procedimiento: PO-MS-0XX "Carga y gestión de Obiras". Migraciones: `supabase/migrations/20261113134146_obiras.sql`, `20261119200520_obiras_ishikawa.sql`, `20261207120000_obiras_fechas_repeticion.sql`, `20261207150000_obiras_aprobacion.sql`, `20261207180000_obiras_correos.sql`, `20261207200000_obiras_estados_tiempo.sql`, `20261207230000_obiras_contramedidas.sql`, `20261209180000_obiras_permisos.sql`, `20261211120000_obiras_repeticiones_responsable.sql`, `20261211160000_obiras_verificacion_eficacia.sql`, `20261211170000_obiras_frecuencia_ultima_repeticion.sql`. Vista: `src/views/ObirasView.jsx`; formulario: `src/drawers/ObiraDrawer.jsx`; constantes y Excel: `src/obiras.js`; correos: `supabase/functions/send-notification-email/obiras.ts`.
 
 ```
 Obiras (id)
@@ -349,7 +349,13 @@ Registro de un problema (obira). El `id` es el número correlativo que se muestr
 - Una obira nueva queda **En aprobación**. Solo su aprobador la aprueba (pasa a **Sin iniciar**) o la rechaza con motivo (**Rechazada**); una rechazada se corrige y se reenvía (`p_obira.reenviar`).
 - Hasta que se aprueba solo se completan las etapas 1 a 3: el análisis (Ishikawa), la causa raíz y las acciones (etapas 4 a 7) quedan bloqueados.
 - Una obira aprobada se actualiza sola: **Sin iniciar → En proceso** cuando se carga análisis (Ishikawa o causa raíz) o una acción; **Finalizada → En proceso** cuando se carga una repetición nueva. En proceso no vuelve a Sin iniciar.
-- **Finalizada** la decide quien cargó la obira o un admin (desde Sin iniciar o En proceso), y la pueden reabrir.
+- **En proceso → Finalizada** sola, por la verificación de eficacia (PO-MS-0XX 5.8.2): con todas las contramedidas definitivas implementadas, si el modo de falla no se repite durante el período de verificación. Lo revisa todos los días `finalizar_obiras_verificadas` (ver Funciones).
+  - **Frecuencia de repetición**: días entre la fecha de ocurrencia y la fecha de la última repetición. Sin repeticiones, 0.
+  - **Período de verificación**: la frecuencia de repetición si es mayor a 3 meses; si es menor o igual (o 0), 3 meses. "Mayor a 3 meses" se mide en meses calendario sobre las fechas de la frecuencia (la última repetición es posterior a la ocurrencia + 3 meses: 01/06 → 01/09 son 3 meses justos, período 3 meses).
+  - Empieza el día (hora de Argentina) en que la última contramedida definitiva pasó a implementada (`ObirasAcciones.implementada_at`), o el de la última reapertura si es posterior.
+  - Una repetición posterior a esa implementación corta la verificación (hay que revisar la causa raíz y las contramedidas): vuelve a empezar cuando las contramedidas quedan otra vez todas implementadas después de la repetición.
+  - `src/obiras.js` (`verificacionEficacia`) hace la misma cuenta para mostrarla en el formulario, el tablero y el Excel.
+- **Finalizada** también la puede marcar a mano quien cargó la obira o un admin (desde Sin iniciar o En proceso), y la pueden reabrir.
 
 ### `ObirasRepeticiones`
 Fechas en las que se repitió el problema. La fecha no puede ser anterior a la de ocurrencia ni futura (hora de Argentina). Puede ser del mismo día de la ocurrencia si pasó después de la carga de la obira: se registra una vez guardada la obira (no en el guardado que la crea) y solo si la obira se cargó ese día o antes (`Obiras.created_at`). Lo controlan constraint triggers diferidos (`validar_fechas_repeticiones`) en `Obiras` y `ObirasRepeticiones`, que `guardar_obira` fuerza al final.
@@ -372,8 +378,8 @@ Historial de estado de cada obira y bandeja de salida de sus correos.
 | `id` | uuid | NO (PK) | |
 | `obira_id` | bigint | NO (FK) | `Obiras.id` |
 | `evento` | text | NO | `"enviada"`, `"aprobada"`, `"rechazada"`, `"reenviada"`, `"finalizada"`, `"reabierta"` o `"aprobador_asignado"` (check). `aprobador_asignado` lo registra el trigger `Obiras_aprobador_asignado` cuando cambia `Obiras.aprobador_id` a un usuario en una obira que ya existía: el correo le llega al aprobador vigente |
-| `motivo` | text | SÍ | Motivo del rechazo |
-| `usuario_id` | uuid | SÍ (FK) | Quién (`profiles.id`, default `auth.uid()`) |
+| `motivo` | text | SÍ | Motivo del rechazo. En `reabierta` por una repetición, `"Nueva repetición"`; en `finalizada` automática, el período verificado (`"Verificación de eficacia: no se repitió del … al …"`) |
+| `usuario_id` | uuid | SÍ (FK) | Quién (`profiles.id`, default `auth.uid()`). Null en la finalización automática |
 | `created_at` | timestamptz | NO | Cuándo |
 | `notificado_at` | timestamptz | SÍ | Cuándo se mandó el correo (null = pendiente). `finalizada` y `reabierta` se guardan ya marcadas: no mandan correo |
 
@@ -394,6 +400,7 @@ Acciones de cada obira. `tipo = 'anormalidad'`: gestión de anormalidades (minim
 | `aceptacion` | text | SÍ | Solo definitivas: `"Pendiente"`, `"Aceptada"` o `"Rechazada"` (check). Vuelve a Pendiente al reasignarla o reenviarla |
 | `aceptacion_motivo` | text | SÍ | Motivo del rechazo |
 | `aceptacion_at` | timestamptz | SÍ | Cuándo la aceptó o la rechazó |
+| `implementada_at` | timestamptz | SÍ | Solo definitivas: cuándo pasó a implementada (status con "implementada": `CM implementada` o `CM implementada y estandarizada`); null si no lo está. Lo pone el trigger `ObirasAcciones_implementada_at`: pasar de una implementada a la otra conserva la fecha, volver a Pendiente o En curso la borra. Es el inicio de la verificación de eficacia |
 | `notificado_responsable_id`, `notificado_fecha` | uuid, date | SÍ | A quién y con qué fecha se avisó la asignación: si cambia el responsable o la fecha se manda un aviso nuevo |
 | `notificado_at` | timestamptz | SÍ | Cuándo se mandó el último aviso |
 
@@ -443,6 +450,8 @@ Las escrituras de obiras, repeticiones, acciones, historial y evidencia pasan so
 - **`responder_contramedida(p_accion_id uuid, p_aceptar boolean, p_motivo text default null) → text`**: la persona asignada acepta o rechaza (con motivo) una contramedida Pendiente.
 - **`cambiar_status_contramedida(p_accion_id uuid, p_status text) → text`**: la persona asignada cambia el status de su contramedida definitiva, una vez aceptada (valores de `STATUS_DEFINITIVA` en `src/obiras.js`). Es lo único que puede cambiar quien no puede editar la obira.
 - **`agregar_evidencia_contramedida(p_accion_id uuid, p_path text, p_nombre text, p_tamano bigint, p_tipo text) → uuid`** y **`eliminar_evidencia_contramedida(p_id uuid) → text`** (devuelve el path para borrar el archivo): registran y borran evidencia. Primero se sube el archivo al bucket y después se registra.
+- **`obira_verificacion(p_obira_id bigint) → table (frecuencia_dias, implementadas_el, inicio, fin, repetida_el)`**: la verificación de eficacia de una obira (ver Flujo de estado). `inicio` y `fin` quedan en null mientras no tenga contramedidas definitivas o falte implementar alguna; `repetida_el` es la primera repetición posterior a la implementación.
+- **`finalizar_obiras_verificadas() → integer`** (solo `service_role`): pasa a Finalizada las obiras En proceso con `fin` cumplido y sin `repetida_el`, y lo registra en `ObirasAprobaciones` (`finalizada`, sin usuario, con el período en `motivo`, sin correo). La corre pg_cron todos los días a las 00:10 de Argentina (job `obiras-verificacion-eficacia`, `10 3 * * *` UTC).
 - **`obira_puede_gestionar_evidencia(uuid)`**, **`obira_evidencia_subida_permitida(text)`**, **`obira_evidencia_sin_registro(text)`**: ayudas de las políticas del bucket.
 - **`obira_notificaciones_pendientes(p_obira_id bigint) → jsonb`** (solo `service_role`): reclama los avisos pendientes de una obira (`eventos` de aprobación y de aprobador asignado, `acciones` asignadas o reprogramadas, `rechazos` de contramedidas). La usa la Edge Function `send-notification-email` (action `notificar_obira`), que libera lo reclamado si el envío falla.
 
