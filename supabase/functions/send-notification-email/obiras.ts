@@ -3,8 +3,9 @@
 // La app llama a send-notification-email con action "notificar_obira" después de
 // guardar, aprobar o rechazar una obira. Acá se reclama lo pendiente de avisar de
 // esa obira (función obira_notificaciones_pendientes de la base) y se manda:
-//   · enviada / reenviada → al responsable de aprobación, con copia a quienes estén
-//     en NotificacionesConfig con tipo "obira_aprobacion".
+//   · enviada → al responsable de aprobación, con copia a quienes estén en
+//     NotificacionesConfig con tipo "obira_aprobacion". (reenviada es de antes de que la
+//     rechazada quedara cerrada: ya no se genera, pero se sigue entendiendo.)
 //   · aprobada / rechazada → al responsable del ítem y a quien la envió.
 //   · aprobador_asignado (un admin cambió o puso el responsable de aprobación de una obira
 //     que ya existía) → al aprobador vigente. Si está En aprobación es el pedido de
@@ -119,7 +120,7 @@ export function correoAprobadorAsignado({ obira, nombre, autor, cuando, link }) 
   body += resumenObira(obira);
   if (obira.responsable) body += parrafo(`Responsable del ítem: <b>${esc(obira.responsable)}</b>`);
   body += obira.estado === "Rechazada"
-    ? parrafo("La obira está <b>rechazada</b>: cuando la corrijan y la reenvíen a aprobación, te llega para que la apruebes.")
+    ? parrafo("La obira fue <b>rechazada</b> y quedó cerrada, así que no tenés nada para aprobar.")
     : parrafo(`La obira ya está aprobada (estado: <b>${esc(obira.estado)}</b>), así que no tenés nada para aprobar: ` +
       "figurás como su responsable de aprobación.");
   return {
@@ -129,20 +130,16 @@ export function correoAprobadorAsignado({ obira, nombre, autor, cuando, link }) 
 }
 
 /**
- * Obira aprobada o rechazada.
- * corrige: si quien recibe el correo no puede corregir la obira rechazada (solo quien la cargó o
- * un admin), quién la corrige: su nombre, o "" si no se sabe.
+ * Obira aprobada o rechazada. Una rechazada queda cerrada: no se corrige ni se reenvía.
  */
-export function correoResolucion({ obira, nombre, aprobada, quien, cuando, motivo, corrige = null, link }) {
+export function correoResolucion({ obira, nombre, aprobada, quien, cuando, motivo, link }) {
   const id = obira.id;
   let body = meta(`${aprobada ? "Aprobada" : "Rechazada"}${quien ? ` por <b>${esc(quien)}</b>` : ""} · ${esc(fechaHora(cuando))}`);
   body += resumenObira(obira);
   if (!aprobada && motivo) body += sectionTitle("Motivo del rechazo") + cita(motivo, true);
   body += aprobada
     ? parrafo("Ya se pueden completar las etapas 4 a 7: el análisis Ishikawa, la causa raíz, la gestión de anormalidades y las contramedidas definitivas.")
-    : corrige === null ? parrafo("Corregí lo que haga falta y reenviala a aprobación desde la app.")
-      : corrige ? parrafo(`La corrige y la reenvía a aprobación <b>${esc(corrige)}</b>, que la cargó.`)
-        : parrafo("La corrige y la reenvía a aprobación quien la cargó.");
+    : parrafo("La obira queda cerrada: no se modifica ni se reenvía a aprobación. Si el problema sigue, hay que cargar una obira nueva.");
   return {
     subject: `Obira #${id} ${aprobada ? "aprobada" : "rechazada"} — ${corto(obira.titulo)}`,
     html: layout({ tag: TAG, nombre, heading: `La obira #${id} fue ${aprobada ? "aprobada" : "rechazada"}`, body, link }),
@@ -353,11 +350,9 @@ export async function notificarObira({ db, obiraId, callerId, enviar, appUrl, pa
       trabajos.push({
         tipo: ev.evento,
         destinatarios: unicos([obira.responsable_id, envio?.usuario_id]).filter((id) => id !== ev.usuario_id),
-        // Una rechazada la corrigen quien la cargó o un admin (quien la envió lo es).
         correo: (u) => correoResolucion({
           obira, nombre: u.nombre || "equipo", aprobada: ev.evento === "aprobada",
           quien: nombre(ev.usuario_id), cuando: ev.created_at, motivo: ev.motivo, link,
-          corrige: u.id === obira.created_by || u.id === envio?.usuario_id ? null : nombre(obira.created_by),
         }),
         liberar: () => liberarEventos([ev.id]),
       });

@@ -25,7 +25,9 @@ Desde la migración `20261211190000_obiras_flujo_figura7.sql` la app sigue el di
 2. **Sin "Sin iniciar"**: al aprobarla, la obira pasa directo a **En proceso**.
 3. **"En verificación" es un estado**: con todas las contramedidas definitivas implementadas y sin repetirse después de implementarlas (`obira_estado_gestion` en la base, `estadoGestion` en `src/obiras.js`). Vuelve a En proceso si se agrega una contramedida, se desmarca una implementada o el problema se repite después de la implementación.
 
-Estados: En aprobación → (Rechazada ↔ reenvío) → En proceso ↔ En verificación → Finalizada. Ninguno se elige a mano.
+Estados: En aprobación → En proceso ↔ En verificación → Finalizada, o En aprobación → Rechazada. Ninguno se elige a mano.
+
+**Rechazada es final** (desde `20261214120000_obiras_rechazada_cerrada.sql`): no se corrige ni se reenvía a aprobación, ni siquiera un admin (`guardar_obira` lo rechaza). Si el problema sigue, se carga una obira nueva. Un admin la puede eliminar.
 
 ### Verificación de eficacia (PO-MS-0XX 5.8.2)
 

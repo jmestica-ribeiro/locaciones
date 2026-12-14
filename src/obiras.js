@@ -9,7 +9,7 @@ export const UNIDADES = ["Horas", "Días", "Meses"];
 // Estados (Figura 7 del PO-MS-0XX). Los maneja la base (guardar_obira, cambiar_status_contramedida,
 // resolver_aprobacion_obira, finalizar_obiras_verificadas); ninguno se elige a mano:
 //  · una obira nueva queda "En aprobación"; su responsable de aprobación la aprueba (pasa directo
-//    a "En proceso") o la rechaza ("Rechazada", se corrige y se reenvía);
+//    a "En proceso") o la rechaza ("Rechazada": queda cerrada, no se corrige ni se reenvía);
 //  · con todas las contramedidas definitivas implementadas pasa a "En verificación" (verificación
 //    de eficacia); si se agrega o se desmarca una contramedida, o el problema se repite después de
 //    implementarlas, vuelve a "En proceso" (estadoGestion);

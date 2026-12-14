@@ -301,7 +301,7 @@ Para respetar dependencias, cargar en este orden:
 
 ## Gestión industrial › TPS › Obiras
 
-> Procedimiento: PO-MS-0XX "Carga y gestión de Obiras". Migraciones: `supabase/migrations/20261113134146_obiras.sql`, `20261119200520_obiras_ishikawa.sql`, `20261207120000_obiras_fechas_repeticion.sql`, `20261207150000_obiras_aprobacion.sql`, `20261207180000_obiras_correos.sql`, `20261207200000_obiras_estados_tiempo.sql`, `20261207230000_obiras_contramedidas.sql`, `20261209180000_obiras_permisos.sql`, `20261211120000_obiras_repeticiones_responsable.sql`, `20261211160000_obiras_verificacion_eficacia.sql`, `20261211170000_obiras_frecuencia_ultima_repeticion.sql`, `20261211180000_obiras_sin_finalizar_a_mano.sql`, `20261211190000_obiras_flujo_figura7.sql`. Vista: `src/views/ObirasView.jsx`; formulario: `src/drawers/ObiraDrawer.jsx`; constantes y Excel: `src/obiras.js`; correos: `supabase/functions/send-notification-email/obiras.ts`.
+> Procedimiento: PO-MS-0XX "Carga y gestión de Obiras". Migraciones: `supabase/migrations/20261113134146_obiras.sql`, `20261119200520_obiras_ishikawa.sql`, `20261207120000_obiras_fechas_repeticion.sql`, `20261207150000_obiras_aprobacion.sql`, `20261207180000_obiras_correos.sql`, `20261207200000_obiras_estados_tiempo.sql`, `20261207230000_obiras_contramedidas.sql`, `20261209180000_obiras_permisos.sql`, `20261211120000_obiras_repeticiones_responsable.sql`, `20261211160000_obiras_verificacion_eficacia.sql`, `20261211170000_obiras_frecuencia_ultima_repeticion.sql`, `20261211180000_obiras_sin_finalizar_a_mano.sql`, `20261211190000_obiras_flujo_figura7.sql`, `20261214120000_obiras_rechazada_cerrada.sql`. Vista: `src/views/ObirasView.jsx`; formulario: `src/drawers/ObiraDrawer.jsx`; constantes y Excel: `src/obiras.js`; correos: `supabase/functions/send-notification-email/obiras.ts`.
 
 ```
 Obiras (id)
@@ -347,7 +347,7 @@ Registro de un problema (obira). El `id` es el número correlativo que se muestr
 
 #### Flujo de estado
 Sigue la Figura 7 del PO-MS-0XX (diagrama revisado). Etapas, en este orden: 1 Alta del ítem, 2 Contención (acción inmediata), 3 Repeticiones, 4 Análisis, 5 Causa raíz, 6 Respuesta rápida, 7 Solución (contramedidas definitivas).
-- Una obira nueva queda **En aprobación**. Solo su aprobador la aprueba (pasa directo a **En proceso**) o la rechaza con motivo (**Rechazada**); una rechazada se corrige y se reenvía (`p_obira.reenviar`).
+- Una obira nueva queda **En aprobación**. Solo su aprobador la aprueba (pasa directo a **En proceso**) o la rechaza con motivo (**Rechazada**). Una rechazada queda cerrada: nadie la modifica ni la reenvía a aprobación (`guardar_obira` lo rechaza); si el problema sigue, se carga una obira nueva. Un admin la puede eliminar.
 - Hasta que se aprueba solo se completan las etapas 1 a 3: el análisis (Ishikawa), la causa raíz y las acciones (etapas 4 a 7) quedan bloqueados.
 - **En proceso ↔ En verificación**, solo: pasa a En verificación cuando todas sus contramedidas definitivas están implementadas y el problema no se repitió después de implementarlas (`obira_estado_gestion`); vuelve a En proceso si se agrega una contramedida, se desmarca una implementada o se carga una repetición posterior a la implementación. Lo recalculan `guardar_obira` y `cambiar_status_contramedida`.
 - **En verificación → Finalizada** sola, por la verificación de eficacia (PO-MS-0XX 5.8.2): si el modo de falla no se repite durante el período de verificación. Lo revisa todos los días `finalizar_obiras_verificadas` (ver Funciones). **Finalizada → En proceso** cuando se carga una repetición nueva posterior a la implementación.
@@ -378,7 +378,7 @@ Historial de estado de cada obira y bandeja de salida de sus correos.
 |---|---|---|---|
 | `id` | uuid | NO (PK) | |
 | `obira_id` | bigint | NO (FK) | `Obiras.id` |
-| `evento` | text | NO | `"enviada"`, `"aprobada"`, `"rechazada"`, `"reenviada"`, `"finalizada"`, `"reabierta"` o `"aprobador_asignado"` (check). `aprobador_asignado` lo registra el trigger `Obiras_aprobador_asignado` cuando cambia `Obiras.aprobador_id` a un usuario en una obira que ya existía: el correo le llega al aprobador vigente |
+| `evento` | text | NO | `"enviada"`, `"aprobada"`, `"rechazada"`, `"reenviada"`, `"finalizada"`, `"reabierta"` o `"aprobador_asignado"` (check). `reenviada` es de cuando una rechazada se podía corregir y reenviar (antes de `20261214120000`): ya no se genera. `aprobador_asignado` lo registra el trigger `Obiras_aprobador_asignado` cuando cambia `Obiras.aprobador_id` a un usuario en una obira que ya existía: el correo le llega al aprobador vigente |
 | `motivo` | text | SÍ | Motivo del rechazo. En `reabierta` por una repetición, `"Nueva repetición"`; en `finalizada` automática, el período verificado (`"Verificación de eficacia: no se repitió del … al …"`) |
 | `usuario_id` | uuid | SÍ (FK) | Quién (`profiles.id`, default `auth.uid()`). Null en la finalización automática |
 | `created_at` | timestamptz | NO | Cuándo |
@@ -462,7 +462,7 @@ Las escrituras de obiras, repeticiones, acciones, historial y evidencia pasan so
 - Quién hace qué (lo aplican esas funciones):
   - **Cargar** una obira: cualquier usuario.
   - **Aprobarla o rechazarla**: solo su responsable de aprobación (`aprobador_id`), que se elige entre los usuarios con `profiles.aprueba_obiras` (gerentes y supervisores).
-  - **Modificarla**: quien la cargó (`created_by`) o un admin, todo. Con la obira aprobada, el responsable del ítem carga las repeticiones (etapa 3; una nueva vuelve a En proceso una obira Finalizada), completa las etapas 4 a 7 (Ishikawa, causa raíz, acciones y contramedidas) y reprograma contramedidas; no cambia los datos generales ni la acción inmediata (etapas 1 y 2), y no la reabre. Nadie la finaliza a mano (ver Flujo de estado). El responsable de aprobación lo cambia solo un admin.
+  - **Modificarla**: quien la cargó (`created_by`) o un admin, todo, salvo una Rechazada, que nadie modifica. Con la obira aprobada, el responsable del ítem carga las repeticiones (etapa 3; una nueva vuelve a En proceso una obira Finalizada), completa las etapas 4 a 7 (Ishikawa, causa raíz, acciones y contramedidas) y reprograma contramedidas; no cambia los datos generales ni la acción inmediata (etapas 1 y 2), y no la reabre. Nadie la finaliza a mano (ver Flujo de estado). El responsable de aprobación lo cambia solo un admin.
   - **Contramedida definitiva**: la persona asignada la acepta o la rechaza, sube la evidencia y, una vez aceptada, cambia su status (`cambiar_status_contramedida`).
   - El resto solo la ve.
 - Bucket `obiras-archivos`: suben archivos la persona asignada a la contramedida, el responsable del ítem y los admins (solo en `{obira_id}/{accion_id}/...` de una contramedida definitiva). Se puede borrar un archivo cuando ya no tiene registro en `ObirasArchivos`.

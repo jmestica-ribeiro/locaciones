@@ -419,7 +419,7 @@ export function ObiraDrawer({ obira, ubicaciones = [], responsables = [], usuari
   const pendiente = !esNueva && obira.estado === "En aprobación";
   const rechazada = !esNueva && obira.estado === "Rechazada";
   const soyAprobador = pendiente && !!miId && obira.aprobador_id === miId;
-  const puedeCambiarAprobador = esNueva || isAdmin;
+  const puedeCambiarAprobador = esNueva || (!!isAdmin && !rechazada);
   const envio = ultimoEvento(obira, "enviada", "reenviada");
   const rechazo = ultimoEvento(obira, "rechazada");
   const aprobacion = ultimoEvento(obira, "aprobada");
@@ -443,9 +443,10 @@ export function ObiraDrawer({ obira, ubicaciones = [], responsables = [], usuari
    *  · la persona asignada a una contramedida, la acepta o la rechaza, sube evidencia y, una vez
    *    aceptada, cambia su status;
    *  · el resto, solo mira.
+   * Una rechazada queda cerrada: nadie la modifica ni la reenvía (un admin la puede eliminar).
    */
   const esCreador = !esNueva && !!miId && obira.created_by === miId;
-  const puedeTodo = esNueva || esCreador || !!isAdmin;
+  const puedeTodo = !rechazada && (esNueva || esCreador || !!isAdmin);
   const puedeAnalisis = puedeTodo || (soyRespItem && aprobada);
   const puedeRepeticiones = puedeAnalisis;
   const puedeReprogramar = soyRespItem || esCreador || !!isAdmin;
@@ -571,10 +572,10 @@ export function ObiraDrawer({ obira, ubicaciones = [], responsables = [], usuari
   });
 
   // estado: solo "En proceso" (reabrir); si no, el guardado y la base lo calcula.
-  const guardar = ({ reenviar = false, estado } = {}) => guardarObira(
+  const guardar = ({ estado } = {}) => guardarObira(
     {
       ...form, id: obira?.id ?? null, cantidad: Number(form.cantidad),
-      responsable_id: form.responsable_id || null, aprobador_id: form.aprobador_id || null, reenviar,
+      responsable_id: form.responsable_id || null, aprobador_id: form.aprobador_id || null,
       estado: estado ?? estadoGuardado,
     },
     reps.map((r) => ({
@@ -587,19 +588,18 @@ export function ObiraDrawer({ obira, ubicaciones = [], responsables = [], usuari
     aprobada ? [...anorm.map(accionPayload("anormalidad")), ...defin.map(accionPayload("definitiva"))] : [],
   );
 
-  const handleGuardar = async ({ reenviar = false, estado } = {}) => {
+  const handleGuardar = async ({ estado } = {}) => {
     if (!listoParaGuardar()) { setConfirm(null); return; }
     setSaving(true);
     setErrorGuardar(null);
     // Reabrir (estado "En proceso"): la base la deja En proceso o En verificación según las contramedidas.
     const final = estado ? estadoGestion(verif) : estadoAlGuardar;
     try {
-      const id = await guardar({ reenviar, estado });
+      const id = await guardar({ estado });
       onSaved(id, {
         mensaje: esNueva ? `Obira #${id} creada y enviada a aprobación`
-          : reenviar ? `Obira #${id} reenviada a aprobación`
-            : finalizada && final !== "Finalizada" ? `Obira #${id} guardada: pasa a ${final}`
-              : `Obira #${id} guardada`,
+          : finalizada && final !== "Finalizada" ? `Obira #${id} guardada: pasa a ${final}`
+            : `Obira #${id} guardada`,
       });
     } catch (err) {
       setErrorGuardar(err.message || "No se pudo guardar la obira");
@@ -946,9 +946,10 @@ export function ObiraDrawer({ obira, ubicaciones = [], responsables = [], usuari
           )}
           {soyAprobador && rechazando && (
             <div className="obi-rechazo">
-              <Campo label="Motivo del rechazo" req error={errMotivo && "Indicá el motivo del rechazo"}>
+              <Campo label="Motivo del rechazo" req error={errMotivo && "Indicá el motivo del rechazo"}
+                hint="Al rechazarla, la obira queda cerrada: no se corrige ni se reenvía a aprobación">
                 <textarea className={clsx("textarea", errMotivo && "bad")} rows={2} autoFocus
-                  placeholder="Qué hay que corregir para poder aprobarla"
+                  placeholder="Por qué no se aprueba"
                   value={motivo} onChange={(e) => { setMotivo(e.target.value); setErrMotivo(false); }} />
               </Campo>
               <div className="obi-subform-actions">
@@ -967,7 +968,7 @@ export function ObiraDrawer({ obira, ubicaciones = [], responsables = [], usuari
                 <b>Rechazada</b>
                 {rechazo && <> por {rechazo.usuario?.nombre || "—"} el {fmtFechaHora(rechazo.created_at)}</>}
                 {rechazo?.motivo && <>: «{rechazo.motivo}»</>}.{" "}
-                {puedeTodo ? "Corregí lo que haga falta y reenviala a aprobación." : `La corrige y la reenvía a aprobación ${quienCargo}.`}
+                La obira queda cerrada: no se modifica ni se reenvía a aprobación. Si el problema sigue, se carga una obira nueva.
               </div>
             </div>
           )}
@@ -1022,7 +1023,7 @@ export function ObiraDrawer({ obira, ubicaciones = [], responsables = [], usuari
               )}
             </div>
           )}
-          {!puedeTodo && (
+          {!puedeTodo && !rechazada && (
             <div className="obi-note">
               <Icon name="lock" size={13} />
               {puedeAnalisis
@@ -1065,7 +1066,7 @@ export function ObiraDrawer({ obira, ubicaciones = [], responsables = [], usuari
                   value={form.detalle} onChange={(e) => set("detalle", e.target.value)} disabled={!puedeTodo} />
               </Campo>
               <Campo label="Responsable aprobación" req={!aprobada} error={errores.aprobador_id}
-                hint={!puedeCambiarAprobador ? "Solo un administrador puede cambiarlo"
+                hint={rechazada ? null : !puedeCambiarAprobador ? "Solo un administrador puede cambiarlo"
                   : !opcionesAprobador.length ? "No hay gerentes ni supervisores habilitados: un administrador los marca en Configuración › Usuarios"
                     : "Gerentes y supervisores habilitados para aprobar obiras"}>
                 {puedeCambiarAprobador ? (
@@ -1221,15 +1222,10 @@ export function ObiraDrawer({ obira, ubicaciones = [], responsables = [], usuari
           <div className="obi-foot-right">
             <button className="btn btn-cream" onClick={pedirCerrar} disabled={saving}>{puedeAnalisis ? "Cancelar" : "Cerrar"}</button>
             {puedeAnalisis && (
-              <button className={rechazada ? "btn btn-cream" : "btn btn-gold"} onClick={() => handleGuardar()} disabled={saving}>
+              <button className="btn btn-gold" onClick={() => handleGuardar()} disabled={saving}>
                 {saving
                   ? <><Icon className="spin" name="refresh" size={15} /> Guardando…</>
                   : <><Icon name="check" size={15} /> Guardar</>}
-              </button>
-            )}
-            {rechazada && puedeTodo && (
-              <button className="btn btn-gold" onClick={() => handleGuardar({ reenviar: true })} disabled={saving}>
-                <Icon name="refresh" size={15} /> Reenviar a aprobación
               </button>
             )}
           </div>
