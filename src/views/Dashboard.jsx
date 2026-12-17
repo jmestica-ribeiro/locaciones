@@ -7,7 +7,7 @@ import { NuevoProyecto } from '../drawers/NuevoProyecto.jsx';
 import { outboxGetAll } from '../db.js';
 
 export function ProjectsHome() {
-  const { projects, dbLoaded, syncOutbox, outbox, isOnline, createProject, diasConCarga } = useProjects();
+  const { projects, dbLoaded, syncOutbox, outbox, isOnline, createProject, diasConCarga, avancesTodos, nombresUsuarios } = useProjects();
   const navigate = useNavigate();
   const [reloading, setReloading] = useState(false);
   const [drawer, setDrawer] = useState(false);
@@ -163,7 +163,7 @@ export function ProjectsHome() {
         </div>
       )}
 
-      <ActividadHeatmap diasConCarga={diasConCarga} style={{ marginBottom: 22 }} />
+      <ActividadHeatmap diasConCarga={diasConCarga} avances={avancesTodos} nombres={nombresUsuarios} style={{ marginBottom: 22 }} />
 
       {/* Proyectos */}
       <div>

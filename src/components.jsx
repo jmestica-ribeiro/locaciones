@@ -1,7 +1,9 @@
 import React from 'react';
+import { createPortal } from 'react-dom';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { GESTION_INDUSTRIAL, giPath, giGroupOf } from './gestionIndustrial.js';
 import { NotificationCenter } from './ui/NotificationCenter.jsx';
+import { cargasPorDia } from './cargasDiarias.js';
 
 /* ============================================================
    Iconos (SVG inline, stroke) + primitivos compartidos
@@ -355,23 +357,133 @@ export function Topbar({ crumbs, title, outbox, meta, onOutbox, isOnline, profil
 }
 
 /* ---------------------------------------------------------- Heatmap de actividad */
-export function ActividadHeatmap({ diasConCarga, title = "Actividad de carga", subtitle = "Últimos 14 días · partes diarios", className, style }) {
+const pad2 = (n) => String(n).padStart(2, "0");
+const isoLocal = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+
+/** "08:42" si se cargó el mismo día del parte; "18/12 08:42" si se cargó otro día. */
+function fmtCargado(ts, diaParte) {
+  if (!ts) return "";
+  const d = new Date(ts);
+  if (Number.isNaN(d.getTime())) return "";
+  const hora = `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+  return isoLocal(d) === diaParte ? hora : `${pad2(d.getDate())}/${pad2(d.getMonth() + 1)} ${hora}`;
+}
+
+const MAX_PARTES_TIP = 6;
+
+function HeatmapTooltip({ dia, cargas, nombres, mostrarObra, anchor }) {
+  const ref = React.useRef(null);
+  const [pos, setPos] = React.useState(null);
+
+  React.useLayoutEffect(() => {
+    if (!anchor || !ref.current) return;
+    const r = anchor.getBoundingClientRect();
+    const t = ref.current.getBoundingClientRect();
+    const margen = 8;
+    let left = r.left + r.width / 2 - t.width / 2;
+    left = Math.max(margen, Math.min(left, window.innerWidth - t.width - margen));
+    const arriba = r.top - t.height - 10;
+    const top = arriba >= margen ? arriba : r.bottom + 10;
+    setPos({ left, top, abajo: arriba < margen, flecha: r.left + r.width / 2 - left });
+  }, [anchor, dia.iso, cargas]);
+
+  const obras = new Set(cargas.map((c) => c.proyecto).filter(Boolean));
+  const visibles = cargas.slice(0, MAX_PARTES_TIP);
+  const fecha = new Date(`${dia.iso}T00:00:00`).toLocaleDateString("es-AR", { weekday: "long", day: "numeric", month: "long" });
+
+  return createPortal(
+    <div
+      ref={ref}
+      role="tooltip"
+      className={clsx("hm-tip", pos?.abajo && "hm-tip-abajo")}
+      style={{ left: pos?.left ?? -9999, top: pos?.top ?? -9999, "--hm-tip-flecha": `${pos?.flecha ?? 0}px` }}
+    >
+      <div className="hm-tip-head">
+        <span className="hm-tip-fecha">{fecha}</span>
+        {cargas.length > 0 && (
+          <span className="hm-tip-resumen">
+            {cargas.length} parte{cargas.length !== 1 ? "s" : ""}
+            {mostrarObra && ` · ${obras.size} obra${obras.size !== 1 ? "s" : ""}`}
+          </span>
+        )}
+      </div>
+      {cargas.length === 0 ? (
+        <div className="hm-tip-vacio">{dia.active ? "Hubo carga de partes" : "Sin carga de partes"}</div>
+      ) : (
+        <ul className="hm-tip-lista">
+          {visibles.map((c) => {
+            const autor = c.autorId ? (nombres?.[c.autorId] || "Usuario sin nombre") : null;
+            return (
+              <li key={c.id} className="hm-tip-item">
+                {mostrarObra && <div className="hm-tip-obra">{c.proyecto || "Sin obra"}</div>}
+                <div className="hm-tip-linea">
+                  <Icon name="user" size={12} />
+                  <span className={clsx("hm-tip-autor", !autor && "hm-tip-dim")}>{autor || "Autor no registrado"}</span>
+                  {c.cargadoAt && <span className="hm-tip-hora">{fmtCargado(c.cargadoAt, dia.iso)}</span>}
+                </div>
+                <div className="hm-tip-det">
+                  {c.etapas > 0 && `${c.etapas} etapa${c.etapas !== 1 ? "s" : ""}`}
+                  {c.etapas > 0 && c.npt && " · "}
+                  {c.npt && <span className="hm-tip-npt">NPT</span>}
+                </div>
+              </li>
+            );
+          })}
+          {cargas.length > MAX_PARTES_TIP && (
+            <li className="hm-tip-mas">y {cargas.length - MAX_PARTES_TIP} parte{cargas.length - MAX_PARTES_TIP !== 1 ? "s" : ""} más</li>
+          )}
+        </ul>
+      )}
+    </div>,
+    document.body
+  );
+}
+
+/**
+ * Últimos 14 días de carga de partes. Con `avances` (filas de "Avance") el tooltip
+ * detalla cada parte del día: obra, quién lo cargó y a qué hora.
+ */
+export function ActividadHeatmap({ diasConCarga, avances, nombres, mostrarObra = true, title = "Actividad de carga", subtitle = "Últimos 14 días · partes diarios", className, style }) {
+  const cargas = React.useMemo(() => (avances ? cargasPorDia(avances) : null), [avances]);
   const days = React.useMemo(() => {
     const arr = [];
     const today = new Date();
     for (let i = 13; i >= 0; i--) {
       const d = new Date(today);
       d.setDate(d.getDate() - i);
-      const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+      const iso = isoLocal(d);
       arr.push({
         iso,
         dayNum: d.getDate(),
         weekday: d.toLocaleDateString("es-AR", { weekday: "short" }).replace(".", ""),
-        active: diasConCarga?.has(iso),
+        active: !!(diasConCarga?.has(iso) || cargas?.has(iso)),
       });
     }
     return arr;
-  }, [diasConCarga]);
+  }, [diasConCarga, cargas]);
+
+  // Día abierto: por hover/foco o fijado con un toque (tablet).
+  const [abierto, setAbierto] = React.useState(null); // { iso, el, fijo }
+  const gridRef = React.useRef(null);
+
+  React.useEffect(() => {
+    if (!abierto) return;
+    const cerrar = () => setAbierto(null);
+    const fuera = (e) => { if (!gridRef.current?.contains(e.target)) cerrar(); };
+    const esc = (e) => { if (e.key === "Escape") cerrar(); };
+    window.addEventListener("scroll", cerrar, true);
+    window.addEventListener("resize", cerrar);
+    document.addEventListener("pointerdown", fuera);
+    document.addEventListener("keydown", esc);
+    return () => {
+      window.removeEventListener("scroll", cerrar, true);
+      window.removeEventListener("resize", cerrar);
+      document.removeEventListener("pointerdown", fuera);
+      document.removeEventListener("keydown", esc);
+    };
+  }, [abierto]);
+
+  const diaAbierto = abierto && days.find((d) => d.iso === abierto.iso);
 
   return (
     <section className={clsx("card", className)} style={style}>
@@ -379,15 +491,42 @@ export function ActividadHeatmap({ diasConCarga, title = "Actividad de carga", s
         <div className="ch-icon"><Icon name="calendar" size={20} /></div>
         <div><h2>{title}</h2><div className="ch-sub">{subtitle}</div></div>
       </div>
-      <div className="heatmap-14">
-        {days.map((d) => (
-          <div key={d.iso} className="hm-cell" title={`${d.iso} — ${d.active ? "Hubo carga de partes" : "Sin carga de partes"}`}>
-            <div className={clsx("hm-box", d.active ? "hm-on" : "hm-off")} />
-            <div className="hm-wd">{d.weekday}</div>
-            <div className="hm-day">{d.dayNum}</div>
-          </div>
-        ))}
+      <div className="heatmap-14" ref={gridRef}>
+        {days.map((d) => {
+          const n = cargas?.get(d.iso)?.length || 0;
+          return (
+            <div
+              key={d.iso}
+              className={clsx("hm-cell", abierto?.iso === d.iso && "hm-cell-open")}
+              tabIndex={0}
+              aria-label={`${d.iso}: ${d.active ? (n ? `${n} parte${n !== 1 ? "s" : ""}` : "hubo carga de partes") : "sin carga de partes"}`}
+              onPointerEnter={(e) => { if (e.pointerType === "mouse") setAbierto((a) => (a?.fijo ? a : { iso: d.iso, el: e.currentTarget })); }}
+              onPointerLeave={(e) => { if (e.pointerType === "mouse") setAbierto((a) => (a?.fijo ? a : null)); }}
+              onFocus={(e) => setAbierto((a) => (a?.iso === d.iso ? a : { iso: d.iso, el: e.currentTarget }))}
+              onBlur={() => setAbierto((a) => (a?.fijo ? a : null))}
+              onClick={(e) => {
+                const el = e.currentTarget;
+                setAbierto((a) => (a?.iso === d.iso && a.fijo ? null : { iso: d.iso, el, fijo: true }));
+              }}
+            >
+              <div className={clsx("hm-box", d.active ? "hm-on" : "hm-off")}>
+                {n > 1 && <span className="hm-count">{n}</span>}
+              </div>
+              <div className="hm-wd">{d.weekday}</div>
+              <div className="hm-day">{d.dayNum}</div>
+            </div>
+          );
+        })}
       </div>
+      {diaAbierto && (
+        <HeatmapTooltip
+          dia={diaAbierto}
+          cargas={cargas?.get(diaAbierto.iso) || []}
+          nombres={nombres}
+          mostrarObra={mostrarObra}
+          anchor={abierto.el}
+        />
+      )}
     </section>
   );
 }

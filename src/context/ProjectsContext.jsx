@@ -1,5 +1,5 @@
-import React, { createContext, useContext, useState, useEffect, useRef, useCallback } from 'react';
-import { getProyectos, getEtapasByProyecto, getAvanceByProyecto, upsertProyecto, upsertEtapas, getFases, insertFase, insertAvance, insertRecursos, uploadFoto, enviarCorreoParte, deleteProyecto } from '../supabase.js';
+import React, { createContext, useContext, useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { getProyectos, getEtapasByProyecto, getAvanceByProyecto, upsertProyecto, upsertEtapas, getFases, insertFase, insertAvance, insertRecursos, uploadFoto, enviarCorreoParte, deleteProyecto, getNombresUsuarios } from '../supabase.js';
 import { ETAPAS_LOCACION, FASES_LOCACION } from '../etapasLocacion.js';
 import { calcularTablero } from '../tableroDatos.js';
 import { cacheGet, cacheSet, outboxAdd, outboxGetAll, outboxDelete, outboxCount } from '../db.js';
@@ -96,6 +96,7 @@ export function ProjectsProvider({ children }) {
   const [novedades, setNovedades]  = useState([]);
   const [diasConCarga, setDiasConCarga] = useState(new Set());
   const [partes, setPartes]        = useState([]);
+  const [nombresUsuarios, setNombresUsuarios] = useState({}); // { [id]: nombre } — quién cargó cada parte
   const [dbLoaded, setDbLoaded]    = useState(false);
   const [outbox, setOutbox]        = useState(0);
   const [toast, setToast]          = useState(null);
@@ -181,6 +182,20 @@ export function ProjectsProvider({ children }) {
       setDbLoaded(true);
     }
   }, [showToast]);
+
+  // Nombres de usuarios (para "quién cargó" en Actividad de carga); con caché para offline.
+  useEffect(() => {
+    if (!userId) return;
+    let vivo = true;
+    cacheGet('nombresUsuarios').then((c) => { if (vivo && c) setNombresUsuarios((prev) => (Object.keys(prev).length ? prev : c)); }).catch(() => {});
+    getNombresUsuarios()
+      .then((n) => { if (!vivo) return; setNombresUsuarios(n); cacheSet('nombresUsuarios', n).catch(() => {}); })
+      .catch(() => {});
+    return () => { vivo = false; };
+  }, [userId]);
+
+  // Avances de todos los proyectos (se actualiza con cada refreshProject).
+  const avancesTodos = useMemo(() => projects.flatMap((p) => p._raw?.avances || []), [projects]);
 
   // Carga inicial — espera a tener sesión: sin ella la consulta sale como anon,
   // RLS devuelve [] sin error y nunca se volvía a pedir tras el login.
@@ -418,6 +433,7 @@ export function ProjectsProvider({ children }) {
   return (
     <Ctx.Provider value={{
       projects, novedades, diasConCarga, partes, dbLoaded,
+      avancesTodos, nombresUsuarios,
       outbox, setOutbox, syncOutbox,
       isOnline, lastSync,
       syncPrompt, setSyncPrompt,

@@ -224,7 +224,7 @@ function CertificacionCard({ etapas }) {
 
 export function ControlBoard() {
   const { pid } = useParams();
-  const { projects, PALETTE } = useProjects();
+  const { projects, PALETTE, nombresUsuarios } = useProjects();
   const { isAdmin } = useAuth();
   const navigate = useNavigate();
   const toast = useToast();
@@ -640,7 +640,7 @@ export function ControlBoard() {
           );
         })()}
 
-        <ActividadHeatmap diasConCarga={diasConCargaProyecto} className="col-12" />
+        <ActividadHeatmap diasConCarga={diasConCargaProyecto} avances={raw?.avances} nombres={nombresUsuarios} mostrarObra={false} className="col-12" />
         </>}
 
         {/* ── Tab: Etapas ── */}

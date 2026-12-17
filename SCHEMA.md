@@ -86,6 +86,7 @@ Registros diarios de avance de obra (también llamados "partes diarios"). Cada f
 | `tiempo_npt` | bigint | SÍ | Horas de NPT |
 | `detalle_npt` | text | SÍ | Descripción detallada del NPT |
 | `created_at` | timestamptz | SÍ | Fecha de creación del registro |
+| `created_by` | uuid | SÍ (FK) | Usuario que cargó el parte (`auth.users.id`, default `auth.uid()`). Null en los partes anteriores al 2026-12-17. Lo muestra el tooltip de "Actividad de carga" |
 
 **Notas:** Un "parte diario" puede tener múltiples etapas. Todos los registros de un mismo parte comparten el mismo `ID_Parte`. Los recursos utilizados (personal y vehículos) se registran en la tabla `Recursos` referenciando `id` de esta tabla.
 

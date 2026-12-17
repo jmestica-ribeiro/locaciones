@@ -76,6 +76,13 @@ export async function getProfile(userId) {
   return data;
 }
 
+/** { [id]: nombre } de todos los usuarios, para mostrar quién cargó cada parte. */
+export async function getNombresUsuarios() {
+  const { data, error } = await supabase.from("profiles").select("id, nombre");
+  if (error) throw error;
+  return Object.fromEntries((data || []).map((p) => [p.id, p.nombre || ""]));
+}
+
 export async function updateProfile(userId, patch) {
   const { data, error } = await supabase
     .from("profiles")
