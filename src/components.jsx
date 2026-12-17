@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { GESTION_INDUSTRIAL, giPath, giGroupOf } from './gestionIndustrial.js';
 import { NotificationCenter } from './ui/NotificationCenter.jsx';
-import { cargasPorDia } from './cargasDiarias.js';
+import { cargasPorDia, rutaParte } from './cargasDiarias.js';
 
 /* ============================================================
    Iconos (SVG inline, stroke) + primitivos compartidos
@@ -371,8 +371,9 @@ function fmtCargado(ts, diaParte) {
 
 const MAX_PARTES_TIP = 6;
 
-function HeatmapTooltip({ dia, cargas, nombres, mostrarObra, anchor }) {
+const HeatmapTooltip = React.forwardRef(function HeatmapTooltip({ dia, cargas, nombres, mostrarObra, anchor, fijo, onIr }, refExterno) {
   const ref = React.useRef(null);
+  React.useImperativeHandle(refExterno, () => ref.current);
   const [pos, setPos] = React.useState(null);
 
   React.useLayoutEffect(() => {
@@ -395,7 +396,7 @@ function HeatmapTooltip({ dia, cargas, nombres, mostrarObra, anchor }) {
     <div
       ref={ref}
       role="tooltip"
-      className={clsx("hm-tip", pos?.abajo && "hm-tip-abajo")}
+      className={clsx("hm-tip", pos?.abajo && "hm-tip-abajo", fijo && "hm-tip-fijo")}
       style={{ left: pos?.left ?? -9999, top: pos?.top ?? -9999, "--hm-tip-flecha": `${pos?.flecha ?? 0}px` }}
     >
       <div className="hm-tip-head">
@@ -415,6 +416,7 @@ function HeatmapTooltip({ dia, cargas, nombres, mostrarObra, anchor }) {
             const autor = c.autorId ? (nombres?.[c.autorId] || "Usuario sin nombre") : null;
             return (
               <li key={c.id} className="hm-tip-item">
+                <button type="button" className="hm-tip-link" tabIndex={fijo ? 0 : -1} onClick={() => onIr(c)} disabled={!c.proyecto}>
                 {mostrarObra && <div className="hm-tip-obra">{c.proyecto || "Sin obra"}</div>}
                 <div className="hm-tip-linea">
                   <Icon name="user" size={12} />
@@ -426,6 +428,7 @@ function HeatmapTooltip({ dia, cargas, nombres, mostrarObra, anchor }) {
                   {c.etapas > 0 && c.npt && " · "}
                   {c.npt && <span className="hm-tip-npt">NPT</span>}
                 </div>
+                </button>
               </li>
             );
           })}
@@ -434,10 +437,17 @@ function HeatmapTooltip({ dia, cargas, nombres, mostrarObra, anchor }) {
           )}
         </ul>
       )}
+      {cargas.length > 0 && (
+        <div className="hm-tip-pie">
+          {fijo
+            ? (new Set(cargas.map((c) => c.proyecto)).size > 1 ? "Elegí un parte para verlo" : "Tocá de nuevo el día para ver el parte")
+            : (new Set(cargas.map((c) => c.proyecto)).size > 1 ? "Click para elegir el parte" : "Click para ver el parte")}
+        </div>
+      )}
     </div>,
     document.body
   );
-}
+});
 
 /**
  * Últimos 14 días de carga de partes. Con `avances` (filas de "Avance") el tooltip
@@ -465,11 +475,28 @@ export function ActividadHeatmap({ diasConCarga, avances, nombres, mostrarObra =
   // Día abierto: por hover/foco o fijado con un toque (tablet).
   const [abierto, setAbierto] = React.useState(null); // { iso, el, fijo }
   const gridRef = React.useRef(null);
+  const tipRef = React.useRef(null);
+  const ultimoPuntero = React.useRef("mouse");
+  const navigate = useNavigate();
+  const ir = (carga) => { setAbierto(null); navigate(rutaParte(carga)); };
+
+  // Click en un día: con partes de una sola obra va directo; con varias, fija el
+  // tooltip para elegir. En pantalla táctil el primer toque solo muestra el tooltip.
+  const clickDia = (d, el, tactil) => {
+    const lista = cargas?.get(d.iso) || [];
+    const obras = new Set(lista.map((c) => c.proyecto).filter(Boolean));
+    const yaFijo = abierto?.iso === d.iso && abierto.fijo;
+    if (obras.size === 1 && (!tactil || yaFijo)) {
+      const unica = lista.length === 1 ? lista[0] : { ...lista[0], idParte: null };
+      return ir(unica);
+    }
+    setAbierto(yaFijo && !obras.size ? null : { iso: d.iso, el, fijo: true });
+  };
 
   React.useEffect(() => {
     if (!abierto) return;
     const cerrar = () => setAbierto(null);
-    const fuera = (e) => { if (!gridRef.current?.contains(e.target)) cerrar(); };
+    const fuera = (e) => { if (!gridRef.current?.contains(e.target) && !tipRef.current?.contains(e.target)) cerrar(); };
     const esc = (e) => { if (e.key === "Escape") cerrar(); };
     window.addEventListener("scroll", cerrar, true);
     window.addEventListener("resize", cerrar);
@@ -504,10 +531,9 @@ export function ActividadHeatmap({ diasConCarga, avances, nombres, mostrarObra =
               onPointerLeave={(e) => { if (e.pointerType === "mouse") setAbierto((a) => (a?.fijo ? a : null)); }}
               onFocus={(e) => setAbierto((a) => (a?.iso === d.iso ? a : { iso: d.iso, el: e.currentTarget }))}
               onBlur={() => setAbierto((a) => (a?.fijo ? a : null))}
-              onClick={(e) => {
-                const el = e.currentTarget;
-                setAbierto((a) => (a?.iso === d.iso && a.fijo ? null : { iso: d.iso, el, fijo: true }));
-              }}
+              onPointerDown={(e) => { ultimoPuntero.current = e.pointerType; }}
+              onClick={(e) => clickDia(d, e.currentTarget, ultimoPuntero.current === "touch")}
+              onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); clickDia(d, e.currentTarget, false); } }}
             >
               <div className={clsx("hm-box", d.active ? "hm-on" : "hm-off")}>
                 {n > 1 && <span className="hm-count">{n}</span>}
@@ -525,6 +551,9 @@ export function ActividadHeatmap({ diasConCarga, avances, nombres, mostrarObra =
           nombres={nombres}
           mostrarObra={mostrarObra}
           anchor={abierto.el}
+          fijo={!!abierto.fijo}
+          onIr={ir}
+          ref={tipRef}
         />
       )}
     </section>

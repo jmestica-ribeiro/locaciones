@@ -119,14 +119,26 @@ export function HistorialView() {
   const [filtroFase, setFiltroFase] = React.useState("");
   const [searchParams] = useSearchParams();
   const [filtroEstado, setFiltroEstado] = React.useState(() => searchParams.get("estado") || "");
+  // ?dia=AAAA-MM-DD[&parte=ID_Parte]: llega desde "Actividad de carga" para ver ese día.
+  const diaUrl = /^\d{4}-\d{2}-\d{2}$/.test(searchParams.get("dia") || "") ? searchParams.get("dia") : null;
+  const parteUrl = searchParams.get("parte");
   const [filtroNPT, setFiltroNPT] = React.useState(false);
   const [filtersOpen, setFiltersOpen] = React.useState(false);
 
   // Visualización: lista (timeline) o calendario mensual
-  const [vista, setVistaRaw] = React.useState(() => localStorage.getItem("hist_vista_v2") || "calendario");
+  const [vista, setVistaRaw] = React.useState(() => (diaUrl ? "calendario" : localStorage.getItem("hist_vista_v2") || "calendario"));
   const setVista = (v) => { setVistaRaw(v); localStorage.setItem("hist_vista_v2", v); };
-  const [calMes, setCalMes] = React.useState(null); // null = mes del último parte
-  const [diaSel, setDiaSel] = React.useState(null);
+  const [calMes, setCalMes] = React.useState(() => (diaUrl ? startOfMonth(fromISO(diaUrl)) : null)); // null = mes del último parte
+  const [diaSel, setDiaSel] = React.useState(diaUrl);
+
+  // Parte a desplegar al cargar: el pedido por URL, el primero de ese día o el último cargado.
+  const parteInicial = (data) => {
+    if (!data?.length) return null;
+    const delDia = diaUrl && data.find((a) => (a.fecha_avance || a.created_at?.slice(0, 10)) === diaUrl);
+    if (parteUrl && data.some((a) => a.ID_Parte === parteUrl)) return parteUrl;
+    const a = delDia || data[0];
+    return a.ID_Parte || `fecha:${a.fecha_avance}`;
+  };
 
   React.useEffect(() => {
     if (!pid) return;
@@ -136,23 +148,27 @@ export function HistorialView() {
         const data = await getAvanceByProyecto(pid);
         await cacheSet(`avance_${pid}`, data);
         setAvances(data || []);
-        if (data?.length) {
-          const first = data[0];
-          setExpanded(first.ID_Parte || `fecha:${first.fecha_avance}`);
-        }
+        if (data?.length) setExpanded(parteInicial(data));
       } catch {
         const cached = await cacheGet(`avance_${pid}`);
         setAvances(cached || []);
-        if (cached?.length) {
-          const first = cached[0];
-          setExpanded(first.ID_Parte || `fecha:${first.fecha_avance}`);
-        }
+        if (cached?.length) setExpanded(parteInicial(cached));
       } finally {
         setLoading(false);
       }
     }
     load();
-  }, [pid]);
+  }, [pid]); // eslint-disable-line react-hooks/exhaustive-deps -- dia/parte de la URL solo al entrar
+
+  // Al llegar con ?dia=, llevar la vista al parte desplegado.
+  React.useEffect(() => {
+    if (loading || !diaUrl) return;
+    const t = setTimeout(() => {
+      const el = document.querySelector(".hcal-detail .hist-day.open") || document.querySelector(".hcal-detail");
+      el?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 80);
+    return () => clearTimeout(t);
+  }, [loading, diaUrl]);
 
   // Opciones únicas para selects
   const etapasUnicas = React.useMemo(() =>

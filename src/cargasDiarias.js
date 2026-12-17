@@ -9,7 +9,7 @@ export const diaDelAvance = (a) => a.fecha_avance || a.created_at?.slice(0, 10) 
 
 /**
  * @param avances filas de "Avance" (de uno o varios proyectos)
- * @returns Map<"AAAA-MM-DD", Array<{ id, proyecto, autorId, cargadoAt, etapas, npt }>>,
+ * @returns Map<"AAAA-MM-DD", Array<{ id, idParte, proyecto, autorId, cargadoAt, etapas, npt }>>,
  *          cada lista ordenada por hora de carga (la más reciente primero).
  */
 export function cargasPorDia(avances) {
@@ -20,7 +20,7 @@ export function cargasPorDia(avances) {
     const id = a.ID_Parte || a.id;
     let p = partes.get(id);
     if (!p) {
-      p = { id, dia, proyecto: a.ID_Proyecto || "", autorId: a.created_by || null, cargadoAt: a.created_at || null, etapas: 0, npt: false };
+      p = { id, idParte: a.ID_Parte || null, dia, proyecto: a.ID_Proyecto || "", autorId: a.created_by || null, cargadoAt: a.created_at || null, etapas: 0, npt: false };
       partes.set(id, p);
     }
     // La carga del parte es la primera fila insertada.
@@ -39,4 +39,11 @@ export function cargasPorDia(avances) {
     lista.sort((x, y) => String(y.cargadoAt || "").localeCompare(String(x.cargadoAt || "")));
   }
   return porDia;
+}
+
+/** Ruta al historial del proyecto, abierto en el día (y el parte, si tiene ID_Parte). */
+export function rutaParte(carga) {
+  const q = new URLSearchParams({ dia: carga.dia });
+  if (carga.idParte) q.set("parte", carga.idParte);
+  return `/proyectos/${encodeURIComponent(carga.proyecto)}/historial?${q}`;
 }
