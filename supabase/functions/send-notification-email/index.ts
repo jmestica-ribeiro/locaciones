@@ -2,11 +2,15 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { GOLD, DARK, esc, formatFecha, num, layout, infoCards, sectionTitle } from "./plantillas.ts";
 import { notificarObira } from "./obiras.ts";
+import { datosResumen, datosResumenEjemplo, buildResumenHtml, resumenSubject, ahoraAR, ayerAR } from "./resumen.ts";
 
 // Dos formas de invocar esta función:
 //
-//  1) Webhook desde la base (header x-webhook-secret): lo usa el trigger
-//     fn_notificar_parte() para avisar de tiempo no productivo (NPT).
+//  1) Webhook desde la base (header x-webhook-secret):
+//     - el trigger fn_notificar_parte() avisa de tiempo no productivo (NPT);
+//     - pg_cron manda { action: "resumen_diario_cron" } cada hora en punto: si es la
+//       hora configurada (ResumenDiarioConfig, hora de Argentina) envía el resumen
+//       del día anterior, una sola vez por día.
 //
 //  2) Desde la app, con el JWT del usuario (header Authorization):
 //     - action "send_parte":   la app lo llama cuando terminó de guardar un parte
@@ -21,6 +25,9 @@ import { notificarObira } from "./obiras.ts";
 //     - action "notificar_obira": la app lo llama después de guardar, aprobar o
 //                              rechazar una obira. Manda los avisos pendientes de
 //                              esa obira (ver obiras.ts).
+//     - action "preview_resumen": solo admins. HTML del resumen diario de una fecha
+//                              (por defecto ayer); con ejemplo: true, datos de muestra.
+//     - action "send_resumen":  solo admins. Manda ya el resumen de una fecha.
 
 const RESEND_API_KEY = Deno.env.get("RESEND_API_KEY");
 const WEBHOOK_SECRET = Deno.env.get("WEBHOOK_SECRET");
@@ -235,8 +242,8 @@ function datosEjemplo() {
   };
 }
 
-async function destinatariosParte(db) {
-  const { data: cfg, error } = await db.from("NotificacionesConfig").select("destinatario_id").eq("tipo", "parte_cargado");
+async function destinatariosParte(db, tipo = "parte_cargado") {
+  const { data: cfg, error } = await db.from("NotificacionesConfig").select("destinatario_id").eq("tipo", tipo);
   if (error) throw error;
   const ids = [...new Set((cfg || []).map((c) => c.destinatario_id))];
   if (!ids.length) return [];
@@ -267,6 +274,7 @@ async function enviar(destinatarios, subject, htmlFor) {
 async function handleWebhook(req) {
   if (!RESEND_API_KEY) return new Response("RESEND_API_KEY no configurada", { status: 500 });
   const payload = await req.json();
+  if (payload?.action === "resumen_diario_cron") return json(await resumenCron());
   const { proyecto, etapa, npt_horas, npt_motivo, hay_npt, destinatarios } = payload;
 
   // El correo de "parte cargado" ahora lo dispara la app al terminar de guardar
@@ -279,6 +287,55 @@ async function handleWebhook(req) {
   const failed = results.filter((r) => !r.ok);
   if (failed.length) return new Response(JSON.stringify({ failed }), { status: 502 });
   return new Response("OK", { status: 200 });
+}
+
+// ── Resumen diario ──────────────────────────────────────────────────────────
+const esFecha = (s) => typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s);
+
+async function enviarResumen(db, fecha, origen, enviadoPor = null) {
+  const destinatarios = await destinatariosParte(db, "resumen_diario");
+  // El automático se reserva antes de mandar: el índice único evita duplicados.
+  const { data: fila, error: insErr } = await db.from("ResumenDiarioEnvios")
+    .insert({ fecha, origen, enviado_por: enviadoPor }).select("id").single();
+  if (insErr) {
+    if (insErr.code === "23505") return { skipped: true, reason: "ya enviado" };
+    throw insErr;
+  }
+  if (!destinatarios.length) {
+    await db.from("ResumenDiarioEnvios").update({ detalle: "Sin destinatarios configurados" }).eq("id", fila.id);
+    return { error: "No hay destinatarios configurados para el resumen diario", status: 409 };
+  }
+  let results;
+  try {
+    const datos = await datosResumen(db, fecha);
+    results = await enviar(destinatarios, resumenSubject(fecha), (d) => buildResumenHtml(d.nombre, datos, APP_URL));
+  } catch (e) {
+    await db.from("ResumenDiarioEnvios").update({ fallidos: destinatarios.length, detalle: String(e?.message || e) }).eq("id", fila.id);
+    throw e;
+  }
+  const failed = results.filter((r) => !r.ok);
+  await db.from("ResumenDiarioEnvios").update({
+    enviados: results.length - failed.length,
+    fallidos: failed.length,
+    detalle: failed.length ? failed.map((f) => `${f.email}: ${f.error || "HTTP " + f.status}`).join("; ") : null,
+  }).eq("id", fila.id);
+  if (failed.length) console.error("resumen diario: envíos rechazados", JSON.stringify(failed));
+  if (failed.length === results.length) {
+    return { error: `Resend rechazó el envío: ${failed[0].error || "HTTP " + failed[0].status}`, failed, status: 502 };
+  }
+  return { ok: true, fecha, enviados: results.length - failed.length, failed };
+}
+
+async function resumenCron() {
+  const db = createClient(SUPABASE_URL, SERVICE_KEY, { auth: { persistSession: false } });
+  const { data: cfg, error } = await db.from("ResumenDiarioConfig").select("activo, hora").eq("id", 1).maybeSingle();
+  if (error) throw error;
+  if (!cfg?.activo) return { skipped: true, reason: "desactivado" };
+  const { hora } = ahoraAR();
+  if (hora !== Number(cfg.hora)) return { skipped: true, reason: `son las ${hora} hs; se envía a las ${cfg.hora} hs` };
+  const r = await enviarResumen(db, ayerAR(), "cron");
+  const { status: _s, ...resto } = r as any;
+  return resto;
 }
 
 // ── Llamadas desde la app ───────────────────────────────────────────────────
@@ -362,6 +419,24 @@ async function handleApp(req) {
     }
     if (failed.length) console.error("send_parte: envíos rechazados", JSON.stringify(failed));
     return json({ ok: true, enviados: results.length - failed.length, failed });
+  }
+
+  if (action === "preview_resumen") {
+    if (!esAdmin) return json({ error: "Solo administradores" }, 403);
+    const fecha = esFecha(body?.fecha) ? body.fecha : ayerAR();
+    const datos = body?.ejemplo ? datosResumenEjemplo(fecha) : await datosResumen(db, fecha);
+    const destinatarios = await destinatariosParte(db, "resumen_diario");
+    const nombre = destinatarios[0]?.nombre || "Administrador";
+    return json({ fecha, subject: resumenSubject(fecha), html: buildResumenHtml(nombre, datos, APP_URL), destinatarios, envio: estadoEnvio(), ahora: ahoraAR() });
+  }
+
+  if (action === "send_resumen") {
+    if (!esAdmin) return json({ error: "Solo administradores" }, 403);
+    if (!RESEND_API_KEY) return json({ error: "RESEND_API_KEY no configurada" }, 500);
+    const fecha = esFecha(body?.fecha) ? body.fecha : ayerAR();
+    const r = await enviarResumen(db, fecha, "manual", who.user.id);
+    if (r.error) return json({ error: r.error, failed: r.failed }, r.status || 500);
+    return json(r);
   }
 
   if (action === "notificar_obira") {

@@ -22,6 +22,7 @@ import { HistorialView } from './views/HistorialView.jsx';
 import { NovedadesView } from './views/NovedadesView.jsx';
 import { AdminConfigView } from './views/AdminConfigView.jsx';
 import { CorreosPreviewView } from './views/CorreosPreviewView.jsx';
+import { ResumenDiarioView } from './views/ResumenDiarioView.jsx';
 import { NotFoundView } from './views/NotFoundView.jsx';
 import { GestionIndustrialView } from './views/GestionIndustrialView.jsx';
 
@@ -94,6 +95,7 @@ function Layout() {
   const mRecursos  = useMatch("/recursos");
   const mAdminConfig = useMatch("/configuracion");
   const mCorreos     = useMatch("/configuracion/correos");
+  const mResumen     = useMatch("/configuracion/resumen-diario");
   const mProject   = useMatch("/proyectos/:pid");
   const mTablero   = useMatch("/proyectos/:pid/tablero");
   const mConfig    = useMatch("/proyectos/:pid/config");
@@ -120,6 +122,7 @@ function Layout() {
   else if (mRecursos) { title = "Recursos"; crumbs = [{ label: "Proyectos", to: "/proyectos" }, { label: "Recursos" }]; }
   else if (giGrupo && giSeccion) { title = giSeccion.label; crumbs = [{ label: "Gestión industrial" }, { label: giGrupo.label }, { label: giSeccion.label }]; }
   else if (mCorreos) { title = "Correos de partes"; crumbs = [{ label: "Configuración", to: "/configuracion" }, { label: "Correos de partes" }]; }
+  else if (mResumen) { title = "Resumen diario"; crumbs = [{ label: "Configuración", to: "/configuracion" }, { label: "Resumen diario" }]; }
   else if (mAdminConfig) { title = "Configuración"; crumbs = [{ label: "Proyectos", to: "/proyectos" }, { label: "Configuración" }]; }
   else if (mProject && project) { title = project.code; crumbs = [{ label: "Proyectos", to: "/proyectos" }, { label: project.code }]; meta = projMeta; }
   else if (mTablero && project) { title = "Tablero de control"; crumbs = [{ label: "Proyectos", to: "/proyectos" }, { label: project.code, to: `/proyectos/${pid}` }, { label: "Tablero" }]; meta = projMeta; }
@@ -145,6 +148,9 @@ function Layout() {
             <Route path="/novedades" element={<NovedadesView />} />
             <Route path="/configuracion" element={
               isAdmin ? <AdminConfigView /> : <Navigate to="/proyectos" replace />
+            } />
+            <Route path="/configuracion/resumen-diario" element={
+              isAdmin ? <ResumenDiarioView /> : <Navigate to="/proyectos" replace />
             } />
             <Route path="/configuracion/correos" element={
               isAdmin ? <CorreosPreviewView /> : <Navigate to="/proyectos" replace />

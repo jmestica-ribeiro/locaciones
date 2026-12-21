@@ -270,6 +270,43 @@ Perfiles de usuario vinculados al sistema de autenticación de Supabase Auth.
 
 ---
 
+## Resumen diario por correo
+
+Correo con todo lo cargado un día en todas las locaciones: quién cargó cada parte, a qué hora y en qué locación, lo avanzado por etapa y el % de avance de cada obra (con lo que sumó ese día). Se configura en Configuración › Resumen diario. Migración: `20261221120000_resumen_diario.sql`.
+
+- **Destinatarios**: `NotificacionesConfig` con tipo `resumen_diario`. Solo correo, sin notificación in-app.
+- **Envío automático**: pg_cron (`resumen-diario-correo`, cada hora en punto) llama a la Edge Function `send-notification-email` con `{ action: "resumen_diario_cron" }` y el secreto del webhook (Vault `notif_webhook_secret`). La función manda el resumen del día anterior solo si está activo y la hora de Argentina coincide con la configurada, una sola vez por día.
+- **"Cargado el día X"**: partes cuya primera fila de `Avance` se insertó ese día, hora de Argentina (`created_at`). Un parte del 18 cargado el 19 entra en el resumen del 19 (el correo lo marca con "parte del 18/12").
+- **Avance de obra**: la misma cuenta que la app (`src/tableroDatos.js`), al cierre del día resumido; "en el día" es la diferencia con el cierre del día anterior.
+
+### `ResumenDiarioConfig`
+Una sola fila (`id = 1`).
+
+| Columna | Tipo | Nulo | Descripción |
+|---|---|---|---|
+| `id` | smallint | NO (PK) | Siempre 1 |
+| `activo` | boolean | NO (default true) | Si se manda automáticamente |
+| `hora` | smallint | NO (default 7) | Hora de envío, hora de Argentina (0–23) |
+| `updated_at` | timestamptz | NO | Último cambio |
+| `updated_by` | uuid | SÍ (FK) | Usuario que lo cambió (`auth.users.id`) |
+
+### `ResumenDiarioEnvios`
+Un registro por envío (automático o manual).
+
+| Columna | Tipo | Nulo | Descripción |
+|---|---|---|---|
+| `id` | bigint | NO (PK, identity) | |
+| `fecha` | date | NO | Día resumido |
+| `origen` | text | NO | `cron` (automático) o `manual` ("Enviar ahora"). Índice único parcial: un solo `cron` por `fecha` |
+| `enviado_at` | timestamptz | NO | Cuándo se mandó |
+| `enviado_por` | uuid | SÍ (FK) | Admin que lo mandó a mano (`auth.users.id`); null en los automáticos |
+| `enviados` / `fallidos` | integer | NO | Correos aceptados / rechazados por Resend |
+| `detalle` | text | SÍ | Errores, o "Sin destinatarios configurados" |
+
+**Permisos (RLS)**: los admins leen las dos tablas y modifican `ResumenDiarioConfig`. `ResumenDiarioEnvios` lo escribe solo la Edge Function (service role).
+
+---
+
 ## Consideraciones para la migración
 
 ### Relaciones sin FK formal

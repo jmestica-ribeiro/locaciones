@@ -424,6 +424,34 @@ export const listaPartesCorreo = () => notifFn({ action: "lista_partes" }).then(
 // Solo admins: vuelve a mandar el correo de un parte aunque ya se haya enviado.
 export const reenviarCorreoParte = (parteId) => notifFn({ action: "send_parte", parte_id: parteId, force: true });
 
+// ── Resumen diario por correo (solo admins) ────────────────────────────────
+// HTML del resumen de una fecha (por defecto ayer); con ejemplo, datos de muestra.
+export const previewResumenDiario = (fecha, ejemplo = false) => notifFn({ action: "preview_resumen", fecha: fecha || null, ejemplo });
+// Manda ya el resumen de una fecha a los destinatarios configurados.
+export const enviarResumenDiario = (fecha) => notifFn({ action: "send_resumen", fecha });
+
+export async function getResumenDiarioConfig() {
+  const { data, error } = await supabase.from("ResumenDiarioConfig").select("activo, hora, updated_at").eq("id", 1).maybeSingle();
+  if (error) throw error;
+  return data;
+}
+
+export async function updateResumenDiarioConfig(patch) {
+  const { data, error } = await supabase.from("ResumenDiarioConfig")
+    .update({ ...patch, updated_at: new Date().toISOString() }).eq("id", 1)
+    .select("activo, hora, updated_at").single();
+  if (error) throw error;
+  return data;
+}
+
+export async function getResumenDiarioEnvios(limit = 15) {
+  const { data, error } = await supabase.from("ResumenDiarioEnvios")
+    .select("id, fecha, origen, enviado_at, enviado_por, enviados, fallidos, detalle")
+    .order("enviado_at", { ascending: false }).limit(limit);
+  if (error) throw error;
+  return data || [];
+}
+
 // ── Gestión de usuarios (admin) ────────────────────────────────────────────
 // Alta y cambio de contraseña pasan por la Edge Function admin-users (necesitan
 // la service role key). El rol se cambia directo: la base lo permite a admins.

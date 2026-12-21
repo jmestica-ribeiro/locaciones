@@ -62,6 +62,9 @@ export function TabBar({ isAdmin, outbox, isOnline, lastSync }) {
                   <button type="button" className={clsx("more-item", pathname === "/configuracion/correos" && "on")} onClick={() => go("/configuracion/correos")}>
                     <Icon name="inbox" size={20} /> Correos de partes
                   </button>
+                  <button type="button" className={clsx("more-item", pathname === "/configuracion/resumen-diario" && "on")} onClick={() => go("/configuracion/resumen-diario")}>
+                    <Icon name="report" size={20} /> Resumen diario
+                  </button>
                 </>
               )}
               <div className={clsx("more-status", !isOnline && "off")}>

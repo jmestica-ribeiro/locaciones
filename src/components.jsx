@@ -159,6 +159,9 @@ export function Sidebar({ compact, outbox, isOnline, lastSync, onToggle, isAdmin
             <button className={clsx("nav-item", active("/configuracion/correos") && "active")} onClick={() => navigate("/configuracion/correos")}>
               <Icon name="inbox" size={21} /><span className="label">Correos de partes</span>
             </button>
+            <button className={clsx("nav-item", active("/configuracion/resumen-diario") && "active")} onClick={() => navigate("/configuracion/resumen-diario")}>
+              <Icon name="report" size={21} /><span className="label">Resumen diario</span>
+            </button>
           </nav>
         </>
       )}
