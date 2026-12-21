@@ -1,5 +1,5 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
-import { createClient } from "npm:@supabase/supabase-js@2";
+import { createClient } from "npm:@supabase/supabase-js@2.107.0";
 import { GOLD, DARK, esc, formatFecha, num, layout, infoCards, sectionTitle } from "./plantillas.ts";
 import { notificarObira } from "./obiras.ts";
 import { datosResumen, datosResumenEjemplo, buildResumenHtml, resumenSubject, ahoraAR, ayerAR } from "./resumen.ts";

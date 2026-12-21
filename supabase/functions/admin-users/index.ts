@@ -2,7 +2,7 @@
 // Requiere la service role key (solo disponible en el servidor), por eso vive acá
 // y no en el frontend. Verifica que quien llama sea admin antes de hacer nada.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
-import { createClient } from "npm:@supabase/supabase-js@2";
+import { createClient } from "npm:@supabase/supabase-js@2.107.0";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
