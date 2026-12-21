@@ -709,3 +709,25 @@ img { max-width: 100%; }
 .rd-fecha { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
 .rd-ejemplo { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--ink-2); cursor: pointer; }
 .rd-confirmar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: flex-end; font-size: 13px; color: var(--ink); }
+
+/* Destinatarios por notificación (Configuración) */
+.nt-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; padding: 0 24px 24px; }
+.nt-card { display: flex; flex-direction: column; gap: 10px; padding: 16px; background: rgba(255,255,255,0.03); border: 1px solid var(--line-strong); }
+.nt-head { display: flex; align-items: center; gap: 10px; }
+.nt-head .ch-icon { width: 34px; height: 34px; }
+.nt-titulo { flex: 1; min-width: 0; }
+.nt-titulo h3 { margin: 0; font-family: var(--font-display); font-size: 15px; color: var(--ink); }
+.nt-canal { font-size: 10.5px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--ink-3); }
+.nt-count { min-width: 28px; height: 28px; padding: 0 8px; display: grid; place-items: center; font-family: var(--font-display); font-weight: 700; font-size: 14px; background: rgba(231,177,58,0.16); color: var(--gold-2); border: 1px solid rgba(231,177,58,0.35); }
+.nt-count-0 { background: rgba(226,73,59,0.12); color: var(--red); border-color: rgba(226,73,59,0.3); }
+.nt-hint { margin: 0; font-size: 12.5px; color: var(--ink-3); line-height: 1.45; }
+.nt-chips { display: flex; flex-wrap: wrap; gap: 6px; min-height: 30px; align-content: flex-start; }
+.nt-vacio { font-size: 12.5px; color: var(--gold-2); align-self: center; }
+.nt-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 4px 4px 10px; background: var(--surface-3); border: 1px solid var(--line-strong); font-size: 12.5px; color: var(--ink); max-width: 100%; }
+.nt-chip-nombre { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nt-chip-rol { font-size: 9.5px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--gold); }
+.nt-chip button { display: grid; place-items: center; width: 22px; height: 22px; border: none; background: none; color: var(--ink-3); cursor: pointer; }
+.nt-chip button:hover { background: rgba(226,73,59,0.18); color: var(--red); }
+.nt-chip button:disabled { opacity: .4; cursor: default; }
+.nt-add { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: auto; padding-top: 10px; border-top: 1px solid var(--line); }
+.nt-add > :first-child { flex: 1; min-width: 180px; }

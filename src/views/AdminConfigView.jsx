@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Icon } from '../components.jsx';
+import { Select } from '../ui/Select.jsx';
 import {
   getUsuariosNotificables, getNotificacionesConfig,
   addNotificacionConfig, removeNotificacionConfig,
@@ -90,24 +91,73 @@ function UbicacionesObirasCard() {
 }
 
 const TIPOS = [
-  { id: 'parte_cargado', label: 'Parte cargado', hint: 'Se avisa cuando se carga un parte diario nuevo' },
-  { id: 'npt', label: 'Tiempo no productivo', hint: 'Se avisa cuando un parte registra horas de NPT' },
-  {
-    id: 'resumen_diario', label: 'Resumen diario',
-    hint: 'Correo diario con lo cargado el día anterior en todas las locaciones (solo por correo; hora y vista previa en Resumen diario)',
-  },
-  {
-    id: 'obira_aprobacion', label: 'Obira para aprobar (copia)',
-    hint: 'Copia por correo de cada obira enviada a aprobación, además del responsable de aprobación que se elige en la obira',
-  },
+  { id: 'parte_cargado', label: 'Parte cargado', icon: 'report', canal: 'App y correo', hint: 'Aviso cada vez que se carga un parte diario nuevo, con sus etapas y fotos.' },
+  { id: 'npt', label: 'Tiempo no productivo', icon: 'alert', canal: 'App y correo', hint: 'Aviso cuando un parte registra horas de NPT.' },
+  { id: 'resumen_diario', label: 'Resumen diario', icon: 'calendar', canal: 'Correo', hint: 'Un correo por día con lo cargado el día anterior en todas las locaciones y el avance de cada obra.' },
+  { id: 'obira_aprobacion', label: 'Obira para aprobar (copia)', icon: 'fishbone', canal: 'Correo', hint: 'Copia de cada obira enviada a aprobación, además del responsable de aprobación elegido en la obira.' },
 ];
+
+/* Una tarjeta por notificación: quiénes la reciben y un buscador para sumar más. */
+function NotifCard({ tipo, usuarios, ids, pending, onAdd, onRemove }) {
+  const asignados = usuarios.filter((u) => ids.has(u.id));
+  const libres = usuarios.filter((u) => !ids.has(u.id));
+  const adminsFaltan = libres.filter((u) => u.rol === 'admin');
+  const opciones = libres.map((u) => ({
+    value: u.id,
+    label: u.nombre || u.email,
+    description: `${u.email}${u.rol === 'admin' ? ' · admin' : ''}`,
+  }));
+  return (
+    <article className="nt-card">
+      <header className="nt-head">
+        <div className="ch-icon"><Icon name={tipo.icon} size={18} /></div>
+        <div className="nt-titulo">
+          <h3>{tipo.label}</h3>
+          <span className="nt-canal">{tipo.canal}</span>
+        </div>
+        <span className={asignados.length ? 'nt-count' : 'nt-count nt-count-0'}>{asignados.length}</span>
+      </header>
+      <p className="nt-hint">{tipo.hint}</p>
+
+      <div className="nt-chips">
+        {asignados.length === 0 && <span className="nt-vacio">Nadie la recibe todavía.</span>}
+        {asignados.map((u) => {
+          const key = `${tipo.id}:${u.id}`;
+          return (
+            <span key={u.id} className="nt-chip" title={u.email}>
+              <span className="nt-chip-nombre">{u.nombre || u.email}</span>
+              {u.rol === 'admin' && <span className="nt-chip-rol">admin</span>}
+              <button type="button" onClick={() => onRemove(tipo.id, u.id)} disabled={pending.has(key)}
+                aria-label={`Quitar a ${u.nombre || u.email} de ${tipo.label}`}>
+                <Icon name="x" size={12} />
+              </button>
+            </span>
+          );
+        })}
+      </div>
+
+      <div className="nt-add">
+        <Select size="sm" searchable value="" options={opciones}
+          placeholder={libres.length ? 'Agregar persona…' : 'Ya la reciben todos'}
+          disabled={!libres.length} emptyText="Nadie coincide"
+          aria-label={`Agregar destinatario a ${tipo.label}`}
+          onChange={(id) => id && onAdd(tipo.id, [id])} />
+        {adminsFaltan.length > 0 && (
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => onAdd(tipo.id, adminsFaltan.map((u) => u.id))}>
+            <Icon name="users" size={13} /> Sumar admins ({adminsFaltan.length})
+          </button>
+        )}
+      </div>
+    </article>
+  );
+}
 
 export function AdminConfigView() {
   const [usuarios, setUsuarios] = useState([]);
   const [config, setConfig] = useState([]); // [{ tipo, destinatario_id }]
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const [pending, setPending] = useState(null); // `${tipo}:${userId}` en vuelo
+  const [pending, setPending] = useState(() => new Set()); // `${tipo}:${userId}` en vuelo
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -125,23 +175,41 @@ export function AdminConfigView() {
 
   useEffect(() => { load(); }, [load]);
 
-  const isChecked = (tipo, userId) => config.some((c) => c.tipo === tipo && c.destinatario_id === userId);
+  const idsDe = (tipo) => new Set(config.filter((c) => c.tipo === tipo).map((c) => c.destinatario_id));
 
-  const toggle = async (tipo, userId) => {
-    const key = `${tipo}:${userId}`;
-    const checked = isChecked(tipo, userId);
-    setPending(key);
-    setConfig((prev) => checked
-      ? prev.filter((c) => !(c.tipo === tipo && c.destinatario_id === userId))
-      : [...prev, { tipo, destinatario_id: userId }]);
+  const marcar = (keys, on) => setPending((prev) => {
+    const n = new Set(prev);
+    keys.forEach((k) => (on ? n.add(k) : n.delete(k)));
+    return n;
+  });
+
+  const agregar = async (tipo, userIds) => {
+    const nuevos = userIds.filter((id) => !config.some((c) => c.tipo === tipo && c.destinatario_id === id));
+    if (!nuevos.length) return;
+    const keys = nuevos.map((id) => `${tipo}:${id}`);
+    marcar(keys, true);
+    setConfig((prev) => [...prev, ...nuevos.map((id) => ({ tipo, destinatario_id: id }))]);
     try {
-      if (checked) await removeNotificacionConfig(tipo, userId);
-      else await addNotificacionConfig(tipo, userId);
+      await Promise.all(nuevos.map((id) => addNotificacionConfig(tipo, id)));
     } catch (e) {
       setError(e.message || 'No se pudo guardar el cambio');
       load();
     } finally {
-      setPending(null);
+      marcar(keys, false);
+    }
+  };
+
+  const quitar = async (tipo, userId) => {
+    const key = `${tipo}:${userId}`;
+    marcar([key], true);
+    setConfig((prev) => prev.filter((c) => !(c.tipo === tipo && c.destinatario_id === userId)));
+    try {
+      await removeNotificacionConfig(tipo, userId);
+    } catch (e) {
+      setError(e.message || 'No se pudo guardar el cambio');
+      load();
+    } finally {
+      marcar([key], false);
     }
   };
 
@@ -161,7 +229,7 @@ export function AdminConfigView() {
           <div className="ch-icon"><Icon name="inbox" size={20} /></div>
           <div>
             <h2>Destinatarios</h2>
-            <div className="ch-sub">Los tildes activan la notificación in-app y el correo por Resend para ese usuario (la copia de obiras y el resumen diario son solo por correo)</div>
+            <div className="ch-sub">Quién recibe cada aviso. Agregá personas con el buscador o quitalas con la ×</div>
           </div>
         </div>
 
@@ -175,57 +243,14 @@ export function AdminConfigView() {
           <div className="state-loading">
             <Icon className="spin" name="refresh" size={28} />
           </div>
+        ) : usuarios.length === 0 ? (
+          <div className="state-empty" style={{ padding: "0 24px 22px" }}>No hay usuarios para mostrar.</div>
         ) : (
-          <div className="table-scroll">
-            <table className="tbl tbl-cards">
-              <thead>
-                <tr>
-                  <th>Usuario</th>
-                  <th>Rol</th>
-                  {TIPOS.map((t) => (
-                    <th key={t.id} className="text-center" title={t.hint}>
-                      {t.label}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {usuarios.length === 0 && (
-                  <tr>
-                    <td className="state-empty" colSpan={2 + TIPOS.length}>
-                      No hay usuarios para mostrar.
-                    </td>
-                  </tr>
-                )}
-                {usuarios.map((u) => (
-                  <tr key={u.id}>
-                    <td className="td-main">
-                      <div className="cell-title">{u.nombre || "Sin nombre"}</div>
-                      <div className="text-caption text-muted truncate">{u.email}</div>
-                    </td>
-                    <td data-label="Rol">
-                      <span className={u.rol === "admin" ? "pill pill-gold" : "pill pill-dim"}>{u.rol}</span>
-                    </td>
-                    {TIPOS.map((t) => {
-                      const key = `${t.id}:${u.id}`;
-                      return (
-                        <td key={t.id} className="text-center" data-label={t.label}>
-                          <label className="check-tap">
-                            <input
-                              type="checkbox"
-                              checked={isChecked(t.id, u.id)}
-                              disabled={pending === key}
-                              onChange={() => toggle(t.id, u.id)}
-                              aria-label={`${t.label} para ${u.nombre || u.email}`}
-                            />
-                          </label>
-                        </td>
-                      );
-                    })}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <div className="nt-grid">
+            {TIPOS.map((t) => (
+              <NotifCard key={t.id} tipo={t} usuarios={usuarios} ids={idsDe(t.id)}
+                pending={pending} onAdd={agregar} onRemove={quitar} />
+            ))}
           </div>
         )}
       </section>
